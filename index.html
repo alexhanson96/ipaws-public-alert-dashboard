@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -7,273 +6,127 @@
 <title>IPAWS Alert Monitoring Service</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-:root {
-  --navy: #19344d;
-  --blue: #28618a;
-  --background: #f3f6f9;
-  --border: #dce3e9;
-  --muted: #687887;
-}
-* { box-sizing: border-box; }
-body {
-  margin: 0;
-  font-family: Arial, sans-serif;
-  background: var(--background);
-  color: #233443;
-}
-header {
-  background: var(--navy);
-  color: white;
-  padding: 25px 20px;
-}
-.header-inner, main, footer {
-  max-width: 1200px;
-  margin: auto;
-}
-header h1 {
-  margin: 0;
-  font-size: 27px;
-  letter-spacing: .5px;
-}
-header p { color: #cbd9e5; margin-bottom: 0; }
-.status {
-  display: inline-block;
-  background: #216b50;
-  color: white;
-  border-radius: 20px;
-  padding: 5px 11px;
-  font-size: 11px;
-  margin-top: 13px;
-}
-main { padding: 25px 18px 45px; }
-.stats {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 14px;
-  margin-bottom: 22px;
-}
-.stat, .panel {
-  background: white;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  padding: 17px;
-}
-.stat strong { display: block; font-size: 27px; color: var(--navy); }
-.stat span { color: var(--muted); font-size: 13px; }
-.panel { margin-bottom: 20px; }
-h2 { color: var(--navy); font-size: 19px; margin: 0 0 15px; }
-.filters {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 13px;
-}
-label { display: block; font-size: 12px; font-weight: bold; margin-bottom: 6px; }
-select, input {
-  width: 100%;
-  padding: 11px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: white;
-  font-size: 14px;
-}
-.tabs { display: flex; gap: 8px; margin-bottom: 15px; }
-button {
-  cursor: pointer;
-  border: 0;
-  padding: 10px 15px;
-  border-radius: 6px;
-  background: #e8eef3;
-  color: var(--navy);
-  font-weight: bold;
-}
-button.selected { background: var(--blue); color: white; }
-#map { height: 430px; border-radius: 7px; z-index: 1; }
+:root { --navy:#19344d; --blue:#28618a; --background:#f3f6f9; --border:#dce3e9; --muted:#687887; }
+* { box-sizing:border-box; }
+body { margin:0; font-family:Arial,sans-serif; background:var(--background); color:#233443; }
+header { background:var(--navy); color:white; padding:25px 20px; }
+.header-inner, main, footer { max-width:1200px; margin:auto; }
+header h1 { margin:0; font-size:27px; letter-spacing:.5px; }
+header p { color:#cbd9e5; margin-bottom:0; }
+.status { display:inline-block; background:#216b50; color:white; border-radius:20px; padding:5px 11px; font-size:11px; margin-top:13px; }
+main { padding:25px 18px 45px; }
+.stats { display:grid; grid-template-columns:repeat(2,1fr); gap:14px; margin-bottom:22px; }
+.stat,.panel { background:white; border:1px solid var(--border); border-radius:9px; padding:17px; }
+.stat strong { display:block; font-size:27px; color:var(--navy); }
+.stat span { color:var(--muted); font-size:13px; }
+.panel { margin-bottom:20px; }
+h2 { color:var(--navy); font-size:19px; margin:0 0 15px; }
+.filters { display:grid; grid-template-columns:repeat(4,1fr); gap:13px; }
+label { display:block; font-size:12px; font-weight:bold; margin-bottom:6px; }
+select,input { width:100%; padding:11px; border:1px solid var(--border); border-radius:6px; background:white; font-size:14px; }
+.tabs { display:flex; gap:8px; margin-bottom:15px; }
+button { cursor:pointer; border:0; padding:10px 15px; border-radius:6px; background:#e8eef3; color:var(--navy); font-weight:bold; }
+button.selected { background:var(--blue); color:white; }
+#map { height:430px; border-radius:7px; z-index:1; }
 .map-legend { display:flex; flex-wrap:wrap; gap:12px; margin:10px 0 0; font-size:12px; color:var(--muted); }
 .legend-item { display:flex; align-items:center; gap:5px; }
 .legend-dot { width:10px; height:10px; border-radius:50%; display:inline-block; }
+.legend-outline { width:15px; height:11px; border:2px dashed #40566a; display:inline-block; background:#e9eef2; }
 .map-popup h3 { margin:0 0 6px; font-size:14px; color:var(--navy); }
 .map-popup p { margin:4px 0; font-size:12px; line-height:1.4; }
 .map-popup .popup-type { font-weight:bold; }
-@media(max-width:650px) { #map { height:340px; } }
-.alert {
-  border: 1px solid var(--border);
-  border-left: 5px solid var(--blue);
-  border-radius: 6px;
-  padding: 14px;
-  margin-bottom: 11px;
-  background: white;
-}
-.alert.RWT { border-left-color: #8996a3; }
-.alert.WEA { border-left-color: #c04435; }
-.alert.CEM { border-left-color: #b47b20; }
-.alert.EAS { border-left-color: #28618a; }
-.alert h3 { margin: 0 0 6px; font-size: 16px; }
-.meta { color: var(--muted); font-size: 12px; line-height: 1.7; }
-.tag {
-  display: inline-block;
-  background: #edf2f6;
-  color: #40566a;
-  padding: 4px 7px;
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: bold;
-}
-.expired { opacity: .75; }
-.empty { color: var(--muted); padding: 20px 0; }
-.subscribe {
-  background: var(--navy);
-  color: white;
-  border-radius: 9px;
-  padding: 24px;
-}
-.subscribe h2 { color: white; }
-.subscribe p { color: #d1deea; font-size: 14px; }
-.subscribe-form {
-  display: flex;
-  gap: 9px;
-  max-width: 600px;
-}
-.subscribe-form input { flex: 1; }
-.subscribe-form button { background: #4b91bd; color: white; }
-.note { font-size: 11px; color: #d1deea; margin-top: 12px; }
-footer { padding: 20px; color: var(--muted); font-size: 12px; }
-@media(max-width:650px) {
-  .stats { grid-template-columns: 1fr 1fr; }
-  .filters { grid-template-columns: 1fr; }
-  .subscribe-form { flex-direction: column; }
-  #map { height: 300px; }
-  header h1 { font-size: 22px; }
-}
+.alert { border:1px solid var(--border); border-left:5px solid var(--blue); border-radius:6px; padding:14px; margin-bottom:11px; background:white; }
+.alert.RWT { border-left-color:#8996a3; }
+.alert.WEA { border-left-color:#c04435; }
+.alert.CEM { border-left-color:#b47b20; }
+.alert.EAS { border-left-color:#28618a; }
+.alert.NWS { border-left-color:#26816f; }
+.alert h3 { margin:0 0 7px; font-size:16px; }
+.alert-location { color:#40566a; font-size:13px; line-height:1.5; }
+.alert-details { margin-top:12px; padding-top:10px; border-top:1px solid var(--border); }
+.alert-details p { margin:7px 0; font-size:13px; line-height:1.5; white-space:pre-wrap; }
+.details-button { margin-top:9px; padding:7px 10px; font-size:12px; }
+.meta { color:var(--muted); font-size:12px; line-height:1.7; }
+.tag { display:inline-block; background:#edf2f6; color:#40566a; padding:4px 7px; border-radius:4px; font-size:11px; font-weight:bold; }
+.expired { opacity:.75; }
+.empty { color:var(--muted); padding:20px 0; }
+.priority-controls { display:flex; align-items:center; gap:9px; margin:0 0 14px; color:#40566a; font-size:13px; }
+.priority-controls input { width:auto; margin:0; }
+.subscribe { background:var(--navy); color:white; border-radius:9px; padding:24px; }
+.subscribe h2 { color:white; }
+.subscribe p { color:#d1deea; font-size:14px; }
+.subscribe-form { display:flex; gap:9px; max-width:600px; }
+.subscribe-form input { flex:1; }
+.subscribe-form button { background:#4b91bd; color:white; }
+.note { font-size:11px; color:#d1deea; margin-top:12px; }
+footer { padding:20px; color:var(--muted); font-size:12px; }
+@media(max-width:650px) { .stats { grid-template-columns:1fr 1fr; } .filters { grid-template-columns:1fr; } .subscribe-form { flex-direction:column; } #map { height:300px; } header h1 { font-size:22px; } }
 </style>
 </head>
 <body>
-
-<header>
-  <div class="header-inner">
-    <h1>IPAWS ALERT MONITORING SERVICE</h1>
-    <p>Monitoring FEMA IPAWS and NWS for public alerts</p>
-    <span class="status">● DASHBOARD PREVIEW</span>
-  </div>
-</header>
-
+<header><div class="header-inner">
+  <h1>IPAWS ALERT MONITORING SERVICE</h1>
+  <p>Monitoring FEMA IPAWS and NWS for public alerts</p>
+  <span class="status">● DASHBOARD PREVIEW</span>
+</div></header>
 <main>
   <div class="stats">
-    <div class="stat">
-      <strong id="activeCount">0</strong>
-      <span>Active alerts</span>
-    </div>
-    <div class="stat">
-      <strong id="archiveCount">0</strong>
-      <span>Archived alerts</span>
-    </div>
+    <div class="stat"><strong id="activeCount">0</strong><span>Active alerts</span></div>
+    <div class="stat"><strong id="archiveCount">0</strong><span>Archived alerts</span></div>
   </div>
-
   <section class="panel">
     <h2>Filter alerts</h2>
     <div class="filters">
-      <div>
-        <label for="stateFilter">STATE</label>
-        <select id="stateFilter">
-          <option value="">All states</option>
-        </select>
-      </div>
-      <div>
-        <label for="countyFilter">COUNTY</label>
-        <select id="countyFilter">
-          <option value="">All counties</option>
-        </select>
-      </div>
-      <div>
-        <label for="typeFilter">ALERT CATEGORY</label>
-        <select id="typeFilter">
-          <option value="">All categories</option>
-        </select>
-      </div>
-      <div>
-        <label for="eventFilter">EVENT TYPE</label>
-        <select id="eventFilter">
-          <option value="">All event types</option>
-        </select>
-      </div>
+      <div><label for="stateFilter">STATE</label><select id="stateFilter"><option value="">All states</option></select></div>
+      <div><label for="countyFilter">COUNTY</label><select id="countyFilter"><option value="">All counties</option></select></div>
+      <div><label for="typeFilter">ALERT CATEGORY</label><select id="typeFilter"><option value="">All categories</option></select></div>
+      <div><label for="eventFilter">EVENT TYPE</label><select id="eventFilter"><option value="">All event types</option></select></div>
     </div>
   </section>
-
   <section class="panel">
     <h2>National alert map</h2>
     <div id="map"></div>
     <div class="map-legend" id="mapLegend" aria-label="Map alert category legend"></div>
-    <p class="meta" id="mapNote">Map shapes and markers appear when FEMA supplies usable geographic coordinates. Alerts with only county or state codes are not assigned guessed locations.</p>
+    <p class="meta" id="mapNote">Alert-provided shapes are shown when available. Otherwise, the map uses county or state boundaries when the location can be reliably identified.</p>
   </section>
-
   <section class="panel">
     <h2>Alert activity</h2>
-    <div class="tabs">
-      <button id="activeTab" class="selected">Active alerts</button>
-      <button id="archiveTab">Historical archive</button>
-    </div>
+    <div class="tabs"><button id="activeTab" class="selected">Active alerts</button><button id="archiveTab">Historical archive</button></div>
+    <label class="priority-controls" id="priorityControl"><input type="checkbox" id="showAllActive"> Show all active alerts, including advisories and tests</label>
     <div id="alertList"></div>
   </section>
-
   <section class="subscribe">
     <h2>Get email alerts</h2>
     <p>Sign up for customized emergency alert notifications by state, county, and alert type.</p>
-    <form class="subscribe-form" id="subscribeForm">
-      <input type="email" placeholder="Enter your email address" required>
-      <button type="submit">Sign up</button>
-    </form>
+    <form class="subscribe-form" id="subscribeForm"><input type="email" placeholder="Enter your email address" required><button type="submit">Sign up</button></form>
     <p class="note">Subscription registration is not yet connected. This feature will be activated in a later development stage.</p>
   </section>
 </main>
-
-<footer>
-  Independent public-information project. Not affiliated with FEMA or any government agency.
-  Always follow official emergency instructions.
-</footer>
-
+<footer>Independent public-information project. Not affiliated with FEMA or any government agency. Always follow official emergency instructions.</footer>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-
 <script>
 const SUPABASE_URL = "https://fpaoeshrqmppbmgahgix.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_MaRcElxYWOIVPV3xSBXJWg_R8wWcB9G";
 
 const states = [
-["AL","Alabama"],["AK","Alaska"],["AZ","Arizona"],["AR","Arkansas"],
-["CA","California"],["CO","Colorado"],["CT","Connecticut"],["DE","Delaware"],
-["FL","Florida"],["GA","Georgia"],["HI","Hawaii"],["ID","Idaho"],
-["IL","Illinois"],["IN","Indiana"],["IA","Iowa"],["KS","Kansas"],
-["KY","Kentucky"],["LA","Louisiana"],["ME","Maine"],["MD","Maryland"],
-["MA","Massachusetts"],["MI","Michigan"],["MN","Minnesota"],["MS","Mississippi"],
-["MO","Missouri"],["MT","Montana"],["NE","Nebraska"],["NV","Nevada"],
-["NH","New Hampshire"],["NJ","New Jersey"],["NM","New Mexico"],["NY","New York"],
-["NC","North Carolina"],["ND","North Dakota"],["OH","Ohio"],["OK","Oklahoma"],
-["OR","Oregon"],["PA","Pennsylvania"],["RI","Rhode Island"],["SC","South Carolina"],
-["SD","South Dakota"],["TN","Tennessee"],["TX","Texas"],["UT","Utah"],
-["VT","Vermont"],["VA","Virginia"],["WA","Washington"],["WV","West Virginia"],
+["AL","Alabama"],["AK","Alaska"],["AZ","Arizona"],["AR","Arkansas"],["CA","California"],["CO","Colorado"],["CT","Connecticut"],["DE","Delaware"],
+["FL","Florida"],["GA","Georgia"],["HI","Hawaii"],["ID","Idaho"],["IL","Illinois"],["IN","Indiana"],["IA","Iowa"],["KS","Kansas"],
+["KY","Kentucky"],["LA","Louisiana"],["ME","Maine"],["MD","Maryland"],["MA","Massachusetts"],["MI","Michigan"],["MN","Minnesota"],["MS","Mississippi"],
+["MO","Missouri"],["MT","Montana"],["NE","Nebraska"],["NV","Nevada"],["NH","New Hampshire"],["NJ","New Jersey"],["NM","New Mexico"],["NY","New York"],
+["NC","North Carolina"],["ND","North Dakota"],["OH","Ohio"],["OK","Oklahoma"],["OR","Oregon"],["PA","Pennsylvania"],["RI","Rhode Island"],["SC","South Carolina"],
+["SD","South Dakota"],["TN","Tennessee"],["TX","Texas"],["UT","Utah"],["VT","Vermont"],["VA","Virginia"],["WA","Washington"],["WV","West Virginia"],
 ["WI","Wisconsin"],["WY","Wyoming"]
 ];
-
-// FEMA's publisher stores state FIPS codes in state_code.
 const stateFipsToPostal = {
-"01":"AL","02":"AK","04":"AZ","05":"AR","06":"CA","08":"CO","09":"CT","10":"DE",
-"12":"FL","13":"GA","15":"HI","16":"ID","17":"IL","18":"IN","19":"IA","20":"KS",
-"21":"KY","22":"LA","23":"ME","24":"MD","25":"MA","26":"MI","27":"MN","28":"MS",
-"29":"MO","30":"MT","31":"NE","32":"NV","33":"NH","34":"NJ","35":"NM","36":"NY",
-"37":"NC","38":"ND","39":"OH","40":"OK","41":"OR","42":"PA","44":"RI","45":"SC",
-"46":"SD","47":"TN","48":"TX","49":"UT","50":"VT","51":"VA","53":"WA","54":"WV",
-"55":"WI","56":"WY"
+"01":"AL","02":"AK","04":"AZ","05":"AR","06":"CA","08":"CO","09":"CT","10":"DE","12":"FL","13":"GA","15":"HI","16":"ID","17":"IL","18":"IN","19":"IA","20":"KS","21":"KY","22":"LA","23":"ME","24":"MD","25":"MA","26":"MI","27":"MN","28":"MS","29":"MO","30":"MT","31":"NE","32":"NV","33":"NH","34":"NJ","35":"NM","36":"NY","37":"NC","38":"ND","39":"OH","40":"OK","41":"OR","42":"PA","44":"RI","45":"SC","46":"SD","47":"TN","48":"TX","49":"UT","50":"VT","51":"VA","53":"WA","54":"WV","55":"WI","56":"WY"
 };
-
-const typeColors = {
-    WEA: "#c04435",
-    EAS: "#28618a",
-    CEM: "#b47b20",
-    RWT: "#8996a3",
-    OTHER: "#6b55a3"
-};
-
+const statePostalToFips = Object.fromEntries(Object.entries(stateFipsToPostal).map(([fips,postal])=>[postal,fips]));
+const typeColors = { WEA:"#c04435", EAS:"#28618a", CEM:"#b47b20", RWT:"#8996a3", NWS:"#26816f", OTHER:"#6b55a3" };
+const categoryOrder = ["WEA","EAS","CEM","RWT","NWS","OTHER"];
 let alerts = [];
 let view = "active";
-
+let countyGeoJSONPromise = null;
+let stateGeoJSONPromise = null;
 const stateFilter = document.getElementById("stateFilter");
 const countyFilter = document.getElementById("countyFilter");
 const typeFilter = document.getElementById("typeFilter");
@@ -282,491 +135,157 @@ const mapLegend = document.getElementById("mapLegend");
 const alertList = document.getElementById("alertList");
 const statusBadge = document.querySelector(".status");
 const mapNote = document.getElementById("mapNote");
+const showAllActive = document.getElementById("showAllActive");
 
-states.forEach(([code, name]) => {
-    const option = document.createElement("option");
-    option.value = code;
-    option.textContent = name;
-    stateFilter.appendChild(option);
-});
-
-const map = L.map("map").setView([39.5, -98.35], 4);
-
-L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-}).addTo(map);
-
+states.forEach(([code,name]) => { const option=document.createElement("option"); option.value=code; option.textContent=name; stateFilter.appendChild(option); });
+const map = L.map("map").setView([39.5,-98.35],4);
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
 const shapeLayer = L.layerGroup().addTo(map);
 const markerLayer = L.layerGroup().addTo(map);
+const boundaryLayer = L.layerGroup().addTo(map);
 
 function asArray(value) {
-    if (value == null || value === "") return [];
-    if (Array.isArray(value)) return value;
-    if (typeof value === "string") {
-        const trimmed = value.trim();
-        if (!trimmed) return [];
-        try {
-            const parsed = JSON.parse(trimmed);
-            return Array.isArray(parsed) ? parsed : [parsed];
-        } catch (_) {
-            return [value];
-        }
-    }
-    return [value];
+  if (value == null || value === "") return [];
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string") { const t=value.trim(); if(!t)return[]; try { const p=JSON.parse(t); return Array.isArray(p)?p:[p]; } catch(_) { return [value]; } }
+  return [value];
 }
-
 function normalizeStateValues(row) {
-    const found = new Set();
-
-    // First use recognized state FIPS values supplied by the publisher.
-    String(row.state_code || "").split(/[,\s;]+/).forEach(code => {
-        const postal = stateFipsToPostal[code.trim().padStart(2, "0")];
-        if (postal) found.add(postal);
-    });
-
-    // Also accept state names or postal abbreviations in the state field.
-    String(row.state || "").split(/[;,]+/).forEach(part => {
-        const cleaned = part.trim().toUpperCase();
-        const match = states.find(([code, name]) =>
-            code === cleaned || name.toUpperCase() === cleaned
-        );
-        if (match) found.add(match[0]);
-    });
-
-    return [...found];
+  const found=new Set();
+  String(row.state_code||"").split(/[,\s;]+/).forEach(code=>{ const p=stateFipsToPostal[code.trim().padStart(2,"0")]; if(p)found.add(p); });
+  String(row.state||"").split(/[;,]+/).forEach(part=>{ const c=part.trim().toUpperCase(); const m=states.find(([code,name])=>code===c||name.toUpperCase()===c); if(m)found.add(m[0]); });
+  // Also recognize state abbreviations embedded in NWS UGC zone identifiers.
+  String(row.county_code||"").toUpperCase().match(/\b[A-Z]{2}Z\d{3}\b/g)?.forEach(code=>{ const m=states.find(([postal])=>postal===code.slice(0,2)); if(m)found.add(m[0]); });
+  return [...found];
 }
-
 function normalizeType(value) {
-    if (!value) return "OTHER";
-    const cleaned = String(value).trim().toUpperCase();
-    if (["WEA", "EAS", "CEM", "RWT"].includes(cleaned)) return cleaned;
-    if (cleaned.includes("WIRELESS")) return "WEA";
-    if (cleaned.includes("EMERGENCY ALERT SYSTEM")) return "EAS";
-    if (cleaned.includes("CIVIL EMERGENCY")) return "CEM";
-    if (cleaned.includes("REQUIRED WEEKLY TEST")) return "RWT";
-    return "OTHER";
+  if(!value)return "OTHER"; const c=String(value).trim().toUpperCase();
+  if(["WEA","EAS","CEM","RWT","NWS"].includes(c))return c;
+  if(c.includes("WIRELESS"))return "WEA"; if(c.includes("EMERGENCY ALERT SYSTEM"))return "EAS"; if(c.includes("CIVIL EMERGENCY"))return "CEM"; if(c.includes("REQUIRED WEEKLY TEST"))return "RWT"; return "OTHER";
 }
-
-function formatDate(value) {
-    if (!value) return "Issue time unavailable";
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "Issue time unavailable";
-    return date.toLocaleString([], {
-        year: "numeric", month: "short", day: "numeric",
-        hour: "numeric", minute: "2-digit"
-    });
-}
-
-function isActive(row) {
-    const status = String(row.status || "active").toLowerCase();
-    if (status !== "active") return false;
-    if (row.expires_at) {
-        const expiration = new Date(row.expires_at);
-        if (!Number.isNaN(expiration.getTime()) && expiration.getTime() <= Date.now()) {
-            return false;
-        }
-    }
-    return true;
-}
-
+function formatDate(value) { if(!value)return "Unavailable"; const d=new Date(value); if(Number.isNaN(d.getTime()))return "Unavailable"; return d.toLocaleString([],{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}); }
+function isActive(row) { if(String(row.status||"active").toLowerCase()!=="active")return false; if(row.expires_at){const d=new Date(row.expires_at);if(!Number.isNaN(d.getTime())&&d.getTime()<=Date.now())return false;} return true; }
 function prepareAlert(row) {
-    const stateCodes = normalizeStateValues(row);
-    return {
-        ...row,
-        stateCodes,
-        state: stateCodes.length === 1 ? stateCodes[0] : "",
-        county: row.county || "",
-        type: normalizeType(row.alert_type),
-        event: row.headline || row.event || row.event_code || "Emergency Alert",
-        eventName: row.event || row.event_code || "Unspecified event",
-        eventCode: row.event_code || "",
-        eventKey: (row.event_code || "NO_CODE") + "::" + (row.event || "Unspecified event"),
-        active: isActive(row),
-        time: formatDate(row.issued_at),
-        place: row.area_description || [row.county, row.state].filter(Boolean).join(", ")
-    };
+  const stateCodes=normalizeStateValues(row);
+  const a={...row,stateCodes,state:stateCodes.length===1?stateCodes[0]:"",county:row.county||"",type:normalizeType(row.alert_type),event:row.headline||row.event||row.event_code||"Emergency Alert",eventName:row.event||row.event_code||"Unspecified event",eventCode:row.event_code||"",eventKey:(row.event_code||"NO_CODE")+"::"+(row.event||"Unspecified event"),active:isActive(row),time:formatDate(row.issued_at),place:row.area_description||[row.county,row.state].filter(Boolean).join(", ")};
+  a.priority=isPriorityAlert(a); return a;
 }
-
-function updateCounts() {
-    document.getElementById("activeCount").textContent =
-        alerts.filter(a => a.active).length;
-    document.getElementById("archiveCount").textContent =
-        alerts.filter(a => !a.active).length;
+function isTestAlert(a) {
+  const text=[a.event,a.eventName,a.eventCode,a.headline].filter(Boolean).join(" ").toLowerCase();
+  return /\b(test|rwt|required weekly test|monthly test)\b/.test(text) || a.type === "RWT";
 }
-
-function updateCounties() {
-    const selectedState = stateFilter.value;
-    const counties = [...new Set(alerts
-        .filter(a => !selectedState || a.stateCodes.includes(selectedState))
-        .map(a => a.county)
-        .filter(Boolean)
-    )].sort();
-
-    const previous = countyFilter.value;
-    countyFilter.innerHTML = '<option value="">All counties / areas</option>';
-    counties.forEach(county => {
-        const option = document.createElement("option");
-        option.value = county;
-        option.textContent = county;
-        countyFilter.appendChild(option);
-    });
-    if (counties.includes(previous)) countyFilter.value = previous;
+function isPriorityAlert(a) {
+  const text=[a.event,a.eventName,a.eventCode,a.headline,a.description].filter(Boolean).join(" ").toLowerCase();
+  if(/\b(test|rwt|required weekly test|monthly test)\b/.test(text)||a.type==="RWT")return false;
+  // Routine advisories and special statements are deliberately excluded from the default active view.
+  if(/\b(advisory|special weather statement|gale warning|lake wind advisory|small craft)\b/.test(text))return false;
+  return /(tornado|severe thunderstorm|flash flood|flood warning|flood watch|winter storm|blizzard|ice storm|snow squall|hurricane|tropical storm|storm surge|tsunami|extreme wind|high wind warning|extreme cold|hard freeze|freeze warning|avalanche|red flag warning|fire warning|evacuation|shelter in place|civil emergency|chemical emergency|radiological|hazardous materials| dam break|dam failure|earthquake|volcano|tsunami|child abduction|amber alert|law enforcement|immediate evacuation|extreme heat warning)/.test(text);
 }
-
-
-function updateTypeFilters() {
-    const selectedCategory = typeFilter.value;
-    const categories = [...new Set(alerts
-        .filter(a => view === "active" ? a.active : !a.active)
-        .filter(a => !stateFilter.value || a.stateCodes.includes(stateFilter.value))
-        .filter(a => !countyFilter.value || a.county === countyFilter.value)
-        .map(a => a.type)
-    )].sort((a, b) => ["WEA", "EAS", "CEM", "RWT", "OTHER"].indexOf(a) - ["WEA", "EAS", "CEM", "RWT", "OTHER"].indexOf(b));
-
-    typeFilter.innerHTML = '<option value="">All categories</option>';
-    categories.forEach(category => {
-        const option = document.createElement("option");
-        option.value = category;
-        option.textContent = category === "OTHER" ? "Other / unclassified" : category;
-        typeFilter.appendChild(option);
-    });
-    if (categories.includes(selectedCategory)) typeFilter.value = selectedCategory;
-
-    const selectedEvent = eventFilter.value;
-    const eventTypes = new Map();
-    alerts
-        .filter(a => view === "active" ? a.active : !a.active)
-        .filter(a => !stateFilter.value || a.stateCodes.includes(stateFilter.value))
-        .filter(a => !countyFilter.value || a.county === countyFilter.value)
-        .forEach(a => {
-            if (!eventTypes.has(a.eventKey)) {
-                const label = a.eventName + (a.eventCode ? " (" + a.eventCode + ")" : "");
-                eventTypes.set(a.eventKey, label);
-            }
-        });
-
-    eventFilter.innerHTML = '<option value="">All event types</option>';
-    [...eventTypes.entries()]
-        .sort((a, b) => a[1].localeCompare(b[1]))
-        .forEach(([key, label]) => {
-            const option = document.createElement("option");
-            option.value = key;
-            option.textContent = label;
-            eventFilter.appendChild(option);
-        });
-    if (eventTypes.has(selectedEvent)) eventFilter.value = selectedEvent;
+function updateCounts(){document.getElementById("activeCount").textContent=alerts.filter(a=>a.active).length;document.getElementById("archiveCount").textContent=alerts.filter(a=>!a.active).length;}
+function updateCounties(){const selected=stateFilter.value;const names=[...new Set(alerts.filter(a=>!selected||a.stateCodes.includes(selected)).map(a=>a.county).filter(Boolean))].sort();const prev=countyFilter.value;countyFilter.innerHTML='<option value="">All counties / areas</option>';names.forEach(n=>{const o=document.createElement("option");o.value=n;o.textContent=n;countyFilter.appendChild(o);});if(names.includes(prev))countyFilter.value=prev;}
+function getViewAlerts(){return alerts.filter(a=>view==="active"?a.active:!a.active).filter(a=>view!=="active"||showAllActive.checked||a.priority);}
+function updateTypeFilters(){const selectedType=typeFilter.value;const base=getViewAlerts().filter(a=>!stateFilter.value||a.stateCodes.includes(stateFilter.value)).filter(a=>!countyFilter.value||a.county===countyFilter.value);const cats=[...new Set(base.map(a=>a.type))].sort((a,b)=>categoryOrder.indexOf(a)-categoryOrder.indexOf(b));typeFilter.innerHTML='<option value="">All categories</option>';cats.forEach(c=>{const o=document.createElement("option");o.value=c;o.textContent=c==="OTHER"?"Other / unclassified":c;typeFilter.appendChild(o);});if(cats.includes(selectedType))typeFilter.value=selectedType;else typeFilter.value="";
+  const selectedEvent=eventFilter.value;const events=new Map();base.forEach(a=>{if(!events.has(a.eventKey))events.set(a.eventKey,a.eventName+(a.eventCode?" ("+a.eventCode+")":""));});eventFilter.innerHTML='<option value="">All event types</option>';[...events.entries()].sort((a,b)=>a[1].localeCompare(b[1])).forEach(([key,label])=>{const o=document.createElement("option");o.value=key;o.textContent=label;eventFilter.appendChild(o);});if(events.has(selectedEvent))eventFilter.value=selectedEvent;else eventFilter.value="";
 }
+function renderMapLegend(results){mapLegend.innerHTML="";const cats=[...new Set(results.map(a=>a.type))].sort((a,b)=>categoryOrder.indexOf(a)-categoryOrder.indexOf(b));cats.forEach(c=>{const item=document.createElement("span");item.className="legend-item";const dot=document.createElement("i");dot.className="legend-dot";dot.style.background=typeColors[c]||typeColors.OTHER;item.appendChild(dot);item.appendChild(document.createTextNode(c==="OTHER"?"Other / unclassified":c));mapLegend.appendChild(item);});if(!cats.length){const e=document.createElement("span");e.textContent="No alert categories to display";mapLegend.appendChild(e);}const outline=document.createElement("span");outline.className="legend-item";const sample=document.createElement("i");sample.className="legend-outline";outline.appendChild(sample);outline.appendChild(document.createTextNode("County/state boundary (location only)"));mapLegend.appendChild(outline);}
+function filteredAlerts(){return getViewAlerts().filter(a=>(!stateFilter.value||a.stateCodes.includes(stateFilter.value))&&(!countyFilter.value||a.county===countyFilter.value)&&(!typeFilter.value||a.type===typeFilter.value)&&(!eventFilter.value||a.eventKey===eventFilter.value));}
+function addTextElement(parent,tag,text,className){const e=document.createElement(tag);e.textContent=text;if(className)e.className=className;parent.appendChild(e);return e;}
+function popupFor(alert){const p=document.createElement("div");p.className="map-popup";addTextElement(p,"h3",alert.event);addTextElement(p,"p",alert.place||"Location description unavailable");addTextElement(p,"p",alert.type+" · "+(alert.active?"Active":"Expired / archived"),"popup-type");addTextElement(p,"p","Issued: "+alert.time);addTextElement(p,"p","Expires: "+formatDate(alert.expires_at));return p;}
+function addAlertPopup(layer,alert,latlng,color){L.circleMarker(latlng,{radius:6,color:"#fff",weight:2,fillColor:color,fillOpacity:.95}).bindPopup(popupFor(alert)).addTo(layer);}
+function parseCapPoint(text){if(typeof text!=="string")return null;const p=text.trim().split(",");if(p.length!==2)return null;const lat=Number(p[0].trim()),lng=Number(p[1].trim());if(!Number.isFinite(lat)||!Number.isFinite(lng)||lat< -90||lat>90||lng< -180||lng>180)return null;return[lat,lng];}
+function getAlertGeometry(alert){const polygons=[],circles=[];asArray(alert.polygon).forEach(raw=>{if(typeof raw!=="string")return;const pts=raw.trim().split(/\s+/).map(parseCapPoint).filter(Boolean);if(pts.length>=3)polygons.push(pts);});asArray(alert.circle).forEach(raw=>{if(typeof raw!=="string")return;const p=raw.trim().split(/\s+/);if(p.length!==2)return;const center=parseCapPoint(p[0]),radius=Number(p[1]);if(center&&Number.isFinite(radius)&&radius>0)circles.push({center,radiusMeters:radius});});return{polygons,circles};}
 
-function renderMapLegend(results) {
-    mapLegend.innerHTML = "";
-    const categories = [...new Set(results.map(a => a.type))]
-        .sort((a, b) => ["WEA", "EAS", "CEM", "RWT", "OTHER"].indexOf(a) - ["WEA", "EAS", "CEM", "RWT", "OTHER"].indexOf(b));
-
-    if (!categories.length) {
-        const empty = document.createElement("span");
-        empty.textContent = "No alert categories to display";
-        mapLegend.appendChild(empty);
-        return;
-    }
-
-    categories.forEach(category => {
-        const item = document.createElement("span");
-        item.className = "legend-item";
-        const dot = document.createElement("i");
-        dot.className = "legend-dot";
-        dot.style.background = typeColors[category] || typeColors.OTHER;
-        item.appendChild(dot);
-        item.appendChild(document.createTextNode(category === "OTHER" ? "Other / unclassified" : category));
-        mapLegend.appendChild(item);
-    });
+// Boundary datasets are loaded only when an alert needs a county/state fallback.
+const COUNTY_GEOJSON_URL="https://raw.githubusercontent.com/plotly/datasets/master/geojson-counties-fips.json";
+const STATE_GEOJSON_URL="https://raw.githubusercontent.com/PublicaMundi/MappingAPI/master/data/geojson/us-states.json";
+async function loadCountyGeoJSON(){if(!countyGeoJSONPromise)countyGeoJSONPromise=fetch(COUNTY_GEOJSON_URL).then(r=>{if(!r.ok)throw new Error("County boundary data unavailable");return r.json();});return countyGeoJSONPromise;}
+async function loadStateGeoJSON(){if(!stateGeoJSONPromise)stateGeoJSONPromise=fetch(STATE_GEOJSON_URL).then(r=>{if(!r.ok)throw new Error("State boundary data unavailable");return r.json();});return stateGeoJSONPromise;}
+function countyFipsList(alert){
+  const raw=String(alert.county_code||"");const codes=new Set();
+  // FEMA county codes are commonly concatenated five-digit state+county FIPS values.
+  const matches=raw.match(/\d{5}/g)||[];matches.forEach(code=>{if(stateFipsToPostal[code.slice(0,2)])codes.add(code);});
+  // Also accept explicit five-digit codes inside geocode.items / geocode.counties.
+  const geo=alert.geocode;if(geo&&typeof geo==="object"){
+    const candidates=[...(Array.isArray(geo.items)?geo.items:[]),...(Array.isArray(geo.counties)?geo.counties:[])];
+    candidates.forEach(item=>{const s=typeof item==="string"?item:JSON.stringify(item);(s.match(/\b\d{5}\b/g)||[]).forEach(code=>{if(stateFipsToPostal[code.slice(0,2)])codes.add(code);});});
+  }
+  // Do not interpret UGC zone codes as county FIPS; those safely fall back to state outlines.
+  return [...codes];
 }
-
-function filteredAlerts() {
-    return alerts.filter(a => {
-        const stateOK = !stateFilter.value || a.stateCodes.includes(stateFilter.value);
-        const countyOK = !countyFilter.value || a.county === countyFilter.value;
-        const typeOK = !typeFilter.value || a.type === typeFilter.value;
-        const eventOK = !eventFilter.value || a.eventKey === eventFilter.value;
-        const viewOK = view === "active" ? a.active : !a.active;
-        return stateOK && countyOK && typeOK && eventOK && viewOK;
-    });
+function addBoundaryFeature(feature,alert,color,kind){const layer=L.geoJSON(feature,{style:{color,weight:kind==="county"?2.2:2.5,dashArray:"6 5",opacity:.95,fillColor:color,fillOpacity:.07}}).addTo(boundaryLayer);layer.bindPopup(popupFor(alert));return layer;}
+function countyNameCandidates(alert){
+  return [...new Set(String(alert.county||"").split(/[;|]/).map(value=>value.replace(/,\s*[A-Z]{2}\s*$/i,"").replace(/\b(county|parish|borough|census area|municipality)\b/gi,"").trim().toLowerCase()).filter(Boolean))];
 }
-
-function addTextElement(parent, tag, text, className) {
-    const element = document.createElement(tag);
-    element.textContent = text;
-    if (className) element.className = className;
-    parent.appendChild(element);
-    return element;
+async function drawFallbackBoundary(alert,color){
+  const countyCodes=countyFipsList(alert);
+  if(countyCodes.length||alert.county){
+    try{
+      const data=await loadCountyGeoJSON();const wanted=new Set(countyCodes);let count=0;
+      data.features.forEach(feature=>{const id=String(feature.id||feature.properties?.GEO_ID||feature.properties?.GEOID||"").replace(/^US/,"").padStart(5,"0");if(wanted.has(id)){addBoundaryFeature(feature,alert,color,"county");count++;}});
+      // If no FIPS match is available, match the county name only within its known state(s).
+      if(!count){
+        const names=new Set(countyNameCandidates(alert));const stateFips=new Set(alert.stateCodes.map(code=>statePostalToFips[code]).filter(Boolean));
+        if(names.size&&stateFips.size){data.features.forEach(feature=>{const name=String(feature.properties?.NAME||"").trim().toLowerCase();const state=String(feature.properties?.STATE||"").padStart(2,"0");if(names.has(name)&&stateFips.has(state)){addBoundaryFeature(feature,alert,color,"county");count++;}});}
+      }
+      if(count)return{kind:"county",count};
+    }catch(error){console.warn("Could not load county outlines:",error);}
+  }
+  if(alert.stateCodes.length){
+    try{const data=await loadStateGeoJSON();const wanted=new Set(alert.stateCodes);let count=0;data.features.forEach(feature=>{const name=String(feature.properties?.name||feature.properties?.NAME||"").toLowerCase();const state=states.find(([code,label])=>label.toLowerCase()===name);if(state&&wanted.has(state[0])){addBoundaryFeature(feature,alert,color,"state");count++;}});if(count)return{kind:"state",count};}catch(error){console.warn("Could not load state outlines:",error);}
+  }
+  return{kind:"none",count:0};
 }
-
-function addAlertPopup(layer, alert, latlng, color) {
-    const marker = L.circleMarker(latlng, {
-        radius: 7,
-        color: "#ffffff",
-        weight: 2,
-        fillColor: color,
-        fillOpacity: 0.95
-    });
-
-    const popup = document.createElement("div");
-    popup.className = "map-popup";
-    addTextElement(popup, "h3", alert.event);
-    addTextElement(popup, "p", alert.place || "Location description unavailable");
-    addTextElement(popup, "p", alert.type + " · " + (alert.active ? "Active" : "Expired / archived"), "popup-type");
-    addTextElement(popup, "p", "Issued: " + alert.time);
-    addTextElement(popup, "p", "Expires: " + formatDate(alert.expires_at));
-    marker.bindPopup(popup);
-    marker.addTo(layer);
+async function renderMap(results){
+  shapeLayer.clearLayers();markerLayer.clearLayers();boundaryLayer.clearLayers();let exactCount=0,countyCount=0,stateCount=0,unmappedCount=0;const bounds=[];const fallbackTasks=[];
+  results.forEach(alert=>{
+    const color=typeColors[alert.type]||typeColors.OTHER;const geometry=getAlertGeometry(alert);let hasExact=false;
+    geometry.polygons.forEach(points=>{const layer=L.polygon(points,{color,weight:2,opacity:.9,fillColor:color,fillOpacity:.18}).addTo(shapeLayer);layer.bindPopup(popupFor(alert));const center=points.reduce((s,p)=>[s[0]+p[0]/points.length,s[1]+p[1]/points.length],[0,0]);addAlertPopup(markerLayer,alert,center,color);bounds.push(...points);hasExact=true;});
+    geometry.circles.forEach(circle=>{const layer=L.circle(circle.center,{radius:circle.radiusMeters,color,weight:2,opacity:.9,fillColor:color,fillOpacity:.18}).addTo(shapeLayer);layer.bindPopup(popupFor(alert));addAlertPopup(markerLayer,alert,circle.center,color);bounds.push(circle.center);hasExact=true;});
+    if(hasExact)exactCount++;else fallbackTasks.push(drawFallbackBoundary(alert,color).then(result=>{if(result.kind==="county")countyCount++;else if(result.kind==="state")stateCount++;else unmappedCount++;}));
+  });
+  await Promise.all(fallbackTasks);
+  // Fit to all visible geometries, including county/state fallback boundaries.
+  [shapeLayer,boundaryLayer].forEach(layer=>layer.eachLayer(item=>{if(item.getBounds){const b=item.getBounds();if(b.isValid())bounds.push(b.getSouthWest(),b.getNorthEast());}else if(item.getLatLng)bounds.push(item.getLatLng());}));
+  if(bounds.length)map.fitBounds(L.latLngBounds(bounds).pad(.12),{maxZoom:9});else map.setView([39.5,-98.35],4);
+  const parts=[];if(exactCount)parts.push(exactCount+" alert(s) with alert-provided polygon/circle geometry");if(countyCount)parts.push(countyCount+" alert(s) shown with county boundary outlines");if(stateCount)parts.push(stateCount+" alert(s) shown with state boundary outlines");if(unmappedCount)parts.push(unmappedCount+" alert(s) could not be mapped from the available location data");
+  mapNote.textContent=results.length?parts.join("; ")+". Dashed outlines identify the county or state mentioned by an alert; they do not represent the alert's precise footprint.":"No alerts match the current filters and selected tab.";
 }
-
-function parseCapPoint(text) {
-    // CAP polygon and circle coordinates are expressed as "latitude,longitude".
-    if (typeof text !== "string") return null;
-    const parts = text.trim().split(",");
-    if (parts.length !== 2) return null;
-    const lat = Number(parts[0].trim());
-    const lng = Number(parts[1].trim());
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
-    return [lat, lng];
+function render(){
+  updateTypeFilters();const results=filteredAlerts();renderMapLegend(results);alertList.innerHTML="";
+  if(!results.length)addTextElement(alertList,"p",alerts.length?"No alerts match these filters.":"No alerts have been received from the database yet.","empty");
+  results.forEach((a,index)=>{
+    const card=document.createElement("div");card.className="alert "+a.type+(a.active?"":" expired");
+    addTextElement(card,"h3",a.event);
+    addTextElement(card,"div",a.place||"Location unavailable","alert-location");
+    const details=document.createElement("div");details.className="alert-details";details.hidden=true;
+    addTextElement(details,"div",(isTestAlert(a)?"TEST · ":"")+a.type+" · "+(a.active?"Active":"Expired / archived"),"meta");
+    addTextElement(details,"div","Issued: "+a.time+" · Expires: "+formatDate(a.expires_at),"meta");
+    if(a.eventName)addTextElement(details,"p","Event: "+a.eventName+(a.eventCode?" ("+a.eventCode+")":""));
+    if(a.description)addTextElement(details,"p",a.description);
+    if(a.instruction)addTextElement(details,"p","Instructions: "+a.instruction);
+    const button=document.createElement("button");button.type="button";button.className="details-button";button.textContent="Show details";button.setAttribute("aria-expanded","false");button.addEventListener("click",()=>{const open=details.hidden;details.hidden=!open;button.textContent=open?"Hide details":"Show details";button.setAttribute("aria-expanded",String(open));});
+    card.appendChild(button);card.appendChild(details);alertList.appendChild(card);
+  });
+  renderMap(results);
 }
-
-function getAlertGeometry(alert) {
-    const polygons = [];
-    const circles = [];
-
-    asArray(alert.polygon).forEach(rawPolygon => {
-        if (typeof rawPolygon !== "string") return;
-        const points = rawPolygon.trim().split(/\s+/)
-            .map(parseCapPoint).filter(Boolean);
-        if (points.length >= 3) polygons.push(points);
-    });
-
-    asArray(alert.circle).forEach(rawCircle => {
-        if (typeof rawCircle !== "string") return;
-        const parts = rawCircle.trim().split(/\s+/);
-        if (parts.length !== 2) return;
-        const center = parseCapPoint(parts[0]);
-        const radiusMeters = Number(parts[1]);
-        if (center && Number.isFinite(radiusMeters) && radiusMeters > 0) {
-            circles.push({ center, radiusMeters });
-        }
-    });
-
-    return { polygons, circles };
+async function loadAlerts(){
+  if(!SUPABASE_PUBLISHABLE_KEY||SUPABASE_PUBLISHABLE_KEY==="PASTE_YOUR_PUBLISHABLE_KEY_HERE"){statusBadge.textContent="DATABASE KEY NOT CONFIGURED";alertList.textContent="The Supabase Publishable key has not been entered.";return;}
+  statusBadge.textContent="CONNECTING TO DATABASE";
+  try{
+    const columns=["id","cap_identifier","sender","source","event","event_code","alert_type","headline","description","instruction","state","state_code","county","county_code","area_description","geocode","polygon","circle","issued_at","effective_at","expires_at","status"].join(",");
+    const endpoint=SUPABASE_URL+"/rest/v1/alerts?select="+columns+"&order=issued_at.desc&limit=1000";
+    const response=await fetch(endpoint,{method:"GET",headers:{"apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+SUPABASE_PUBLISHABLE_KEY},cache:"no-store"});
+    if(!response.ok)throw new Error("Supabase returned "+response.status+": "+await response.text());
+    const rows=await response.json();alerts=rows.map(prepareAlert);updateCounts();updateCounties();render();statusBadge.textContent="● DATABASE CONNECTED";
+  }catch(error){console.error("Supabase connection error:",error);statusBadge.textContent="DATABASE CONNECTION ERROR";alertList.textContent="Unable to load alerts. Please check the database connection and try again.";mapNote.textContent="The map could not load alert records from the database.";}
 }
-
-function renderMap(results) {
-    shapeLayer.clearLayers();
-    markerLayer.clearLayers();
-
-    let mappedAlertCount = 0;
-    const allBounds = [];
-
-    results.forEach(alert => {
-        const color = typeColors[alert.type] || typeColors.OTHER;
-        const geometry = getAlertGeometry(alert);
-        let alertHasGeometry = false;
-
-        geometry.polygons.forEach(points => {
-            const polygon = L.polygon(points, {
-                color,
-                weight: 2,
-                opacity: 0.9,
-                fillColor: color,
-                fillOpacity: 0.18
-            }).addTo(shapeLayer);
-
-            const popup = document.createElement("div");
-            popup.className = "map-popup";
-            addTextElement(popup, "h3", alert.event);
-            addTextElement(popup, "p", alert.place || "Location description unavailable");
-            addTextElement(popup, "p", alert.type + " · " + (alert.active ? "Active" : "Expired / archived"), "popup-type");
-            addTextElement(popup, "p", "Issued: " + alert.time);
-            addTextElement(popup, "p", "Expires: " + formatDate(alert.expires_at));
-            polygon.bindPopup(popup);
-
-            const center = points.reduce((sum, point) => [sum[0] + point[0] / points.length, sum[1] + point[1] / points.length], [0, 0]);
-            addAlertPopup(markerLayer, alert, center, color);
-            allBounds.push(...points);
-            alertHasGeometry = true;
-        });
-
-        geometry.circles.forEach(circle => {
-            const shape = L.circle(circle.center, {
-                radius: circle.radiusMeters,
-                color,
-                weight: 2,
-                opacity: 0.9,
-                fillColor: color,
-                fillOpacity: 0.18
-            }).addTo(shapeLayer);
-
-            const popup = document.createElement("div");
-            popup.className = "map-popup";
-            addTextElement(popup, "h3", alert.event);
-            addTextElement(popup, "p", alert.place || "Location description unavailable");
-            addTextElement(popup, "p", alert.type + " · " + (alert.active ? "Active" : "Expired / archived"), "popup-type");
-            addTextElement(popup, "p", "Issued: " + alert.time);
-            addTextElement(popup, "p", "Expires: " + formatDate(alert.expires_at));
-            shape.bindPopup(popup);
-
-            addAlertPopup(markerLayer, alert, circle.center, color);
-            allBounds.push(circle.center);
-            alertHasGeometry = true;
-        });
-
-        if (alertHasGeometry) mappedAlertCount++;
-    });
-
-    if (allBounds.length) {
-        map.fitBounds(L.latLngBounds(allBounds).pad(0.12), { maxZoom: 9 });
-    } else {
-        map.setView([39.5, -98.35], 4);
-    }
-
-    const withoutGeometry = results.length - mappedAlertCount;
-    mapNote.textContent = results.length
-        ? mappedAlertCount + " of " + results.length + " displayed alert(s) have FEMA-provided polygon or circle geometry. " +
-          (withoutGeometry ? withoutGeometry + " alert(s) have no usable coordinates and are not placed on the map." : " All displayed alerts have mappable geometry.")
-        : "No alerts match the current filters and selected tab.";
-}
-
-function render() {
-    updateTypeFilters();
-    const results = filteredAlerts();
-    renderMapLegend(results);
-    alertList.innerHTML = "";
-
-    if (!results.length) {
-        addTextElement(
-            alertList, "p",
-            alerts.length ? "No alerts match these filters." : "No alerts have been received from the database yet.",
-            "empty"
-        );
-    }
-
-    results.forEach(a => {
-        const card = document.createElement("div");
-        card.className = "alert " + a.type + (a.active ? "" : " expired");
-
-        const heading = document.createElement("h3");
-        heading.textContent = a.event + " ";
-        const tag = document.createElement("span");
-        tag.className = "tag";
-        tag.textContent = a.type;
-        heading.appendChild(tag);
-        card.appendChild(heading);
-
-        addTextElement(
-            card, "div",
-            (a.place || "Location unavailable") + " · " + a.time + " · " +
-            (a.active ? "Active" : "Expired / archived"),
-            "meta"
-        );
-
-        if (a.description) addTextElement(card, "p", a.description);
-        if (a.instruction) addTextElement(card, "p", "Instructions: " + a.instruction);
-        alertList.appendChild(card);
-    });
-
-    renderMap(results);
-}
-
-async function loadAlerts() {
-    if (!SUPABASE_PUBLISHABLE_KEY ||
-        SUPABASE_PUBLISHABLE_KEY === "PASTE_YOUR_PUBLISHABLE_KEY_HERE") {
-        statusBadge.textContent = "DATABASE KEY NOT CONFIGURED";
-        alertList.textContent = "The Supabase Publishable key has not been entered.";
-        return;
-    }
-
-    statusBadge.textContent = "CONNECTING TO DATABASE";
-
-    try {
-        const columns = [
-            "id", "cap_identifier", "sender", "source",
-            "event", "event_code", "alert_type", "headline",
-            "description", "instruction", "state", "state_code",
-            "county", "county_code", "area_description",
-            "geocode", "polygon", "circle", "issued_at",
-            "effective_at", "expires_at", "status"
-        ].join(",");
-
-        const endpoint = SUPABASE_URL +
-            "/rest/v1/alerts?select=" + columns +
-            "&order=issued_at.desc&limit=1000";
-
-        const response = await fetch(endpoint, {
-            method: "GET",
-            headers: {
-                "apikey": SUPABASE_PUBLISHABLE_KEY,
-                "Authorization": "Bearer " + SUPABASE_PUBLISHABLE_KEY
-            },
-            cache: "no-store"
-        });
-
-        if (!response.ok) {
-            const errorText = await response.text();
-            throw new Error("Supabase returned " + response.status + ": " + errorText);
-        }
-
-        const rows = await response.json();
-        alerts = rows.map(prepareAlert);
-        updateCounts();
-        updateCounties();
-        render();
-        statusBadge.textContent = "● DATABASE CONNECTED";
-    } catch (error) {
-        console.error("Supabase connection error:", error);
-        statusBadge.textContent = "DATABASE CONNECTION ERROR";
-        alertList.textContent = "Unable to load alerts. Please check the database connection and try again.";
-        mapNote.textContent = "The map could not load alert records from the database.";
-    }
-}
-
-stateFilter.addEventListener("change", () => {
-    updateCounties();
-    typeFilter.value = "";
-    eventFilter.value = "";
-    render();
-});
-countyFilter.addEventListener("change", () => {
-    typeFilter.value = "";
-    eventFilter.value = "";
-    render();
-});
-typeFilter.addEventListener("change", render);
-eventFilter.addEventListener("change", render);
-
-document.getElementById("activeTab").addEventListener("click", () => {
-    view = "active";
-    typeFilter.value = "";
-    eventFilter.value = "";
-    document.getElementById("activeTab").classList.add("selected");
-    document.getElementById("archiveTab").classList.remove("selected");
-    render();
-});
-
-document.getElementById("archiveTab").addEventListener("click", () => {
-    view = "archive";
-    typeFilter.value = "";
-    eventFilter.value = "";
-    document.getElementById("archiveTab").classList.add("selected");
-    document.getElementById("activeTab").classList.remove("selected");
-    render();
-});
-
-document.getElementById("subscribeForm").addEventListener("submit", e => {
-    e.preventDefault();
-    alert("Email subscriptions will be activated in a future update. Thank you for your interest!");
-});
-
-loadAlerts();
-
-// Refresh the displayed records without triggering a site rebuild.
-setInterval(loadAlerts, 120000);
+stateFilter.addEventListener("change",()=>{updateCounties();typeFilter.value="";eventFilter.value="";render();});
+countyFilter.addEventListener("change",()=>{typeFilter.value="";eventFilter.value="";render();});
+typeFilter.addEventListener("change",render);eventFilter.addEventListener("change",render);showAllActive.addEventListener("change",render);
+document.getElementById("activeTab").addEventListener("click",()=>{view="active";typeFilter.value="";eventFilter.value="";document.getElementById("activeTab").classList.add("selected");document.getElementById("archiveTab").classList.remove("selected");document.getElementById("priorityControl").hidden=false;render();});
+document.getElementById("archiveTab").addEventListener("click",()=>{view="archive";typeFilter.value="";eventFilter.value="";document.getElementById("archiveTab").classList.add("selected");document.getElementById("activeTab").classList.remove("selected");document.getElementById("priorityControl").hidden=true;render();});
+document.getElementById("subscribeForm").addEventListener("submit",e=>{e.preventDefault();alert("Email subscriptions will be activated in a future update. Thank you for your interest!");});
+loadAlerts();setInterval(loadAlerts,120000);
 </script>
 </body>
 </html>
