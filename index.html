@@ -12,6 +12,11 @@ body { margin:0; font-family:Arial,sans-serif; background:var(--background); col
 header { background:var(--navy); color:white; padding:25px 20px; }
 .header-inner, main, footer { max-width:1200px; margin:auto; }
 header h1 { margin:0; font-size:27px; letter-spacing:.5px; }
+.site-title-reset { display:inline; margin:0; padding:0; border:0; border-radius:0; background:transparent; color:inherit; font:inherit; letter-spacing:inherit; text-align:left; }
+.site-title-reset:hover { color:#dceaf5; text-decoration:underline; text-underline-offset:5px; }
+.panel-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:15px; }
+.panel-heading h2 { margin:0; }
+#resetFilters { padding:8px 12px; font-size:12px; }
 header p { color:#cbd9e5; margin-bottom:0; }
 .status { display:inline-block; background:#216b50; color:white; border-radius:20px; padding:5px 11px; font-size:11px; margin-top:13px; }
 main { padding:25px 18px 45px; }
@@ -54,6 +59,7 @@ button.selected { background:var(--blue); color:white; }
 .priority-controls input { width:auto; margin:0; }
 .activity-controls { display:flex; flex-wrap:wrap; gap:18px; align-items:center; margin:0 0 14px; }
 .archive-date-controls { display:flex; flex-wrap:wrap; align-items:end; gap:10px; margin:0 0 15px; }
+.archive-date-controls[hidden] { display:none !important; }
 .archive-date-controls > div { min-width:160px; }
 .archive-date-controls label { margin-bottom:5px; }
 .archive-date-controls input { padding:9px; }
@@ -77,7 +83,7 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
 </head>
 <body>
 <header><div class="header-inner">
-  <h1>IPAWS ALERT MONITORING SERVICE</h1>
+  <h1><button type="button" id="siteTitleReset" class="site-title-reset" title="Reset filters and return to active alerts">IPAWS ALERT MONITORING SERVICE</button></h1>
   <p>Monitoring FEMA IPAWS and NWS for public alerts</p>
   <span class="status">● DASHBOARD PREVIEW</span>
 </div></header>
@@ -87,7 +93,7 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
     <div class="stat"><strong id="archiveCount">0</strong><span>Archived alerts (last 72 hours)</span></div>
   </div>
   <section class="panel">
-    <h2>Filter alerts</h2>
+    <div class="panel-heading"><h2>Filter alerts</h2><button type="button" id="resetFilters">Reset filters</button></div>
     <div class="filters">
       <div><label for="stateFilter">STATE</label><select id="stateFilter"><option value="">All states</option></select></div>
       <div><label for="countyFilter">COUNTY</label><select id="countyFilter"><option value="">All counties</option></select></div>
@@ -103,7 +109,7 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
   </section>
   <section class="panel">
     <h2>Alert activity</h2>
-    <div class="tabs"><button id="activeTab" class="selected">Active alerts</button><button id="archiveTab">Historical archive</button></div>
+    <div class="tabs"><button id="activeTab" class="selected">Active alerts</button><button id="archiveTab">Archived alerts</button></div>
     <div class="activity-controls"><label class="priority-controls" id="priorityControl"><input type="checkbox" id="showAllActive"> Show all active alerts, including advisories and tests</label><label class="priority-controls"><input type="checkbox" id="hideWeather"> Hide NWS weather alerts</label></div>
     <div class="archive-date-controls" id="archiveDateControls" hidden>
       <div><label for="archiveFrom">FROM ISSUE DATE</label><input type="date" id="archiveFrom"></div>
@@ -205,7 +211,23 @@ function formatDate(value) { if(!value)return "Unavailable"; const d=new Date(va
 function isActive(row) { if(String(row.status||"active").toLowerCase()!=="active")return false; if(row.expires_at){const d=new Date(row.expires_at);if(!Number.isNaN(d.getTime())&&d.getTime()<=Date.now())return false;} return true; }
 function prepareAlert(row) {
   const stateCodes=normalizeStateValues(row);
-  const a={...row,stateCodes,state:stateCodes.length===1?stateCodes[0]:"",county:row.county||"",type:normalizeType(row),event:row.headline||row.event||row.event_code||"Emergency Alert",eventName:cleanEventLabel(row.event||row.event_code||"Unspecified event"),eventCode:cleanEventLabel(row.event_code||""),eventKey:(row.event_code||"NO_CODE")+"::"+(row.event||"Unspecified event"),active:isActive(row),time:formatDate(row.issued_at),place:row.area_description||[row.county,row.state].filter(Boolean).join(", ")};
+  const stateNames=stateCodes.map(code=>states.find(([abbr])=>abbr===code)?.[1]).filter(Boolean);
+  const rawArea=String(row.area_description||"").trim();
+  const genericArea=/^(affectedarea|affected area|unknown|location unavailable|unspecified|area)$/i.test(rawArea);
+  const coordinateLocation=row.geocode?.coordinate_location||{};
+  const localityParts=[];
+  if(coordinateLocation.city)localityParts.push(coordinateLocation.city);
+  if(coordinateLocation.county)localityParts.push(coordinateLocation.county+" County");
+  if(coordinateLocation.state)localityParts.push(coordinateLocation.state);
+  const fallbackParts=[row.county,row.state].filter(value=>value&&!/^(affectedarea|affected area|unknown|location unavailable|unspecified|area)$/i.test(String(value).trim()));
+  let place=(!genericArea?rawArea:"")||localityParts.join(", ")||fallbackParts.join(", ");
+  // NWS zone names such as "Central Highlands" are useful, but need a state
+  // so visitors unfamiliar with the region can place them.
+  if(place&&stateNames.length&&!stateNames.some(name=>place.toLowerCase().includes(name.toLowerCase()))){
+    place += ", "+stateNames.join(", ");
+  }
+  if(!place&&stateNames.length)place=stateNames.join(", ");
+  const a={...row,stateCodes,state:stateCodes.length===1?stateCodes[0]:"",county:row.county||"",type:normalizeType(row),event:row.headline||row.event||row.event_code||"Emergency Alert",eventName:cleanEventLabel(row.event||row.event_code||"Unspecified event"),eventCode:cleanEventLabel(row.event_code||""),eventKey:(row.event_code||"NO_CODE")+"::"+(row.event||"Unspecified event"),active:isActive(row),time:formatDate(row.issued_at),place};
   a.priority=isPriorityAlert(a); return a;
 }
 function isTestAlert(a) {
@@ -482,6 +504,30 @@ async function loadArchiveDateRange(){
 }
 archiveFrom.addEventListener("change",loadArchiveDateRange);archiveTo.addEventListener("change",loadArchiveDateRange);
 document.getElementById("clearArchiveDates").addEventListener("click",()=>{archiveFrom.value="";archiveTo.value="";archiveCache.clear();alerts=recentAlerts.slice();document.getElementById("archiveDateNote").textContent="Choose a date range to search older archived alerts. Without dates, the dashboard shows the most recently loaded records.";updateCounts();render();});
+async function resetDashboard(){
+  stateFilter.value="";
+  countyFilter.value="";
+  typeFilter.value="";
+  eventFilter.value="";
+  showAllActive.checked=false;
+  hideWeather.checked=false;
+  archiveFrom.value="";
+  archiveTo.value="";
+  archiveCache.clear();
+  alerts=recentAlerts.slice();
+  view="active";
+  resetActivePage();
+  document.getElementById("activeTab").classList.add("selected");
+  document.getElementById("archiveTab").classList.remove("selected");
+  document.getElementById("priorityControl").hidden=false;
+  archiveDateControls.hidden=true;
+  document.getElementById("archiveDateNote").textContent="Choose a date range to search older archived alerts. Without dates, the dashboard shows the most recently loaded records.";
+  await updateCounties();
+  updateCounts();
+  render();
+}
+document.getElementById("resetFilters").addEventListener("click",resetDashboard);
+document.getElementById("siteTitleReset").addEventListener("click",resetDashboard);
 document.getElementById("activeTab").addEventListener("click",()=>{view="active";resetActivePage();typeFilter.value="";eventFilter.value="";document.getElementById("activeTab").classList.add("selected");document.getElementById("archiveTab").classList.remove("selected");document.getElementById("priorityControl").hidden=false;archiveDateControls.hidden=true;render();});
 document.getElementById("archiveTab").addEventListener("click",()=>{view="archive";resetActivePage();typeFilter.value="";eventFilter.value="";document.getElementById("archiveTab").classList.add("selected");document.getElementById("activeTab").classList.remove("selected");document.getElementById("priorityControl").hidden=true;archiveDateControls.hidden=false;render();});
 document.getElementById("subscribeForm").addEventListener("submit",e=>{e.preventDefault();alert("Email subscriptions will be activated in a future update. Thank you for your interest!");});
