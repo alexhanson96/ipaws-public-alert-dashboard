@@ -428,9 +428,10 @@ def get_existing_sources(
     existing: dict[str, str] = {}
     endpoint = f"{supabase_url.rstrip('/')}/rest/v1/{SUPABASE_TABLE}"
     headers = {
-        "apikey": supabase_key,
-        "Authorization": f"Bearer {supabase_key}",
-    }
+    "apikey": supabase_key,
+    "Authorization": f"Bearer {supabase_key}",
+    "Accept": "application/json",
+}
 
     # Keep the PostgREST URL short. CAP identifiers are long URNs, and
     # larger `in.(...)` filters can trigger HTTP 404 responses at the API
