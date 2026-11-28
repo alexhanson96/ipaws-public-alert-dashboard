@@ -38,7 +38,7 @@ button.selected { background:var(--blue); color:white; }
 .legend-dot { width:10px; height:10px; border-radius:50%; display:inline-block; }
 .legend-outline { width:15px; height:11px; border:2px dashed #40566a; display:inline-block; background:#e9eef2; }
 .map-popup h3 { margin:0 0 6px; font-size:14px; color:var(--navy); }
-.map-popup p { margin:4px 0; font-size:12px; line-height:1.4; }
+.map-popup p { margin:4px 0; font-size:12px; line-height:1.4; white-space:pre-line; }
 .map-popup .popup-type { font-weight:bold; }
 .alert { border:1px solid var(--border); border-left:5px solid var(--blue); border-radius:6px; padding:14px; margin-bottom:11px; background:white; }
 .alert.RWT { border-left-color:#8996a3; }
@@ -52,6 +52,7 @@ button.selected { background:var(--blue); color:white; }
 .alert-details p { margin:7px 0; font-size:13px; line-height:1.5; white-space:pre-wrap; }
 .details-button { margin-top:9px; padding:7px 10px; font-size:12px; }
 .meta { color:var(--muted); font-size:12px; line-height:1.7; }
+.time-meta { white-space:pre-line; }
 .tag { display:inline-block; background:#edf2f6; color:#40566a; padding:4px 7px; border-radius:4px; font-size:11px; font-weight:bold; }
 .expired { opacity:.75; }
 .empty { color:var(--muted); padding:20px 0; }
@@ -129,6 +130,7 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
 </main>
 <footer>Independent public-information project. Not affiliated with FEMA or any government agency. Always follow official emergency instructions.</footer>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@photostructure/tz-lookup@11.8.0/tz.js"></script>
 <script>
 const SUPABASE_URL = "https://fpaoeshrqmppbmgahgix.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_MaRcElxYWOIVPV3xSBXJWg_R8wWcB9G";
@@ -207,7 +209,78 @@ function normalizeType(row) {
 function cleanEventLabel(value) {
   return String(value||"").replace(/\s*\(IPAWSv\d+(?:\.\d+)*\)\s*/gi," ").replace(/\s+/g," ").trim();
 }
-function formatDate(value) { if(!value)return "Unavailable"; const d=new Date(value); if(Number.isNaN(d.getTime()))return "Unavailable"; return d.toLocaleString([],{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}); }
+function formatUtcDate(value) {
+  if(!value)return "Unavailable";
+  const date=new Date(value);
+  if(Number.isNaN(date.getTime()))return "Unavailable";
+  return new Intl.DateTimeFormat("en-US",{timeZone:"UTC",year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"}).format(date);
+}
+function stateFallbackTimeZones(row) {
+  // Only states wholly within one time zone are included. Split-zone states
+  // rely on alert coordinates instead of a potentially misleading guess.
+  const map={
+    AL:"America/Chicago",AR:"America/Chicago",CA:"America/Los_Angeles",
+    CO:"America/Denver",CT:"America/New_York",DE:"America/New_York",GA:"America/New_York",
+    HI:"Pacific/Honolulu",IL:"America/Chicago",IA:"America/Chicago",LA:"America/Chicago",
+    ME:"America/New_York",MD:"America/New_York",MA:"America/New_York",MN:"America/Chicago",
+    MS:"America/Chicago",MO:"America/Chicago",MT:"America/Denver",
+    NH:"America/New_York",NJ:"America/New_York",NM:"America/Denver",NY:"America/New_York",
+    NC:"America/New_York",OH:"America/New_York",OK:"America/Chicago",PA:"America/New_York",
+    RI:"America/New_York",SC:"America/New_York",UT:"America/Denver",VT:"America/New_York",
+    VA:"America/New_York",WA:"America/Los_Angeles",WV:"America/New_York",WI:"America/Chicago",
+    WY:"America/Denver"
+  };
+  return [...new Set((row.stateCodes||[]).map(code=>map[code]).filter(Boolean))];
+}
+function alertTimeZones(alert) {
+  const zones=new Set();
+  const addPoint=(lat,lng)=>{
+    if(!Number.isFinite(lat)||!Number.isFinite(lng))return;
+    try{if(typeof tzlookup==="function")zones.add(tzlookup(lat,lng));}catch(_){ }
+  };
+  const geometry=getAlertGeometry(alert);
+  geometry.polygons.forEach(points=>{
+    if(!points.length)return;
+    const center=points.reduce((sum,p)=>[sum[0]+p[0]/points.length,sum[1]+p[1]/points.length],[0,0]);
+    addPoint(center[0],center[1]);
+    // Sample vertices as well, so one alert polygon crossing a time-zone
+    // boundary can expose more than the centroid's single zone.
+    const stride=Math.max(1,Math.floor(points.length/8));
+    for(let i=0;i<points.length;i+=stride)addPoint(points[i][0],points[i][1]);
+  });
+  geometry.circles.forEach(circle=>addPoint(circle.center[0],circle.center[1]));
+  if(!zones.size){
+    const location=alert.geocode?.coordinate_location||{};
+    if(location.latitude&&location.longitude)addPoint(Number(location.latitude),Number(location.longitude));
+  }
+  if(!zones.size)return stateFallbackTimeZones(alert);
+  return [...zones];
+}
+function formatAlertTime(value,alert) {
+  if(!value)return "Unavailable";
+  const date=new Date(value);
+  if(Number.isNaN(date.getTime()))return "Unavailable";
+  const zones=alertTimeZones(alert);
+  const lines=[];
+  if(zones.length){
+    zones.forEach(zone=>{
+      try{
+        const local=new Intl.DateTimeFormat("en-US",{timeZone:zone,year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"}).format(date);
+        lines.push((zones.length>1?zone+": ":"")+local);
+      }catch(_){ }
+    });
+  }
+  if(!lines.length)lines.push("Local time zone unavailable");
+  lines.push("UTC: "+formatUtcDate(value));
+  return lines.join("\n");
+}
+function alertStatusLabel(alert) {
+  const status=String(alert.status||"").toLowerCase();
+  if(status==="cancelled")return "Cancelled";
+  if(status==="updated")return "Superseded by update";
+  if(status==="expired")return "Expired";
+  return alert.active?"Active":"Archived";
+}
 function isActive(row) { if(String(row.status||"active").toLowerCase()!=="active")return false; if(row.expires_at){const d=new Date(row.expires_at);if(!Number.isNaN(d.getTime())&&d.getTime()<=Date.now())return false;} return true; }
 function countyFipsFromRow(row){
   const codes=new Set();
@@ -223,6 +296,15 @@ function capBlockChannels(row){
   const root=row.raw_cap||{};let infos=root.info||[];if(!Array.isArray(infos))infos=[infos];const found=[];
   infos.forEach(info=>{let params=info?.parameter||[];if(!Array.isArray(params))params=[params];params.forEach(param=>{const name=String(param?.valuename||param?.valueName||"").trim().toUpperCase();const value=param?.value;if(name==="BLOCKCHANNEL"&&value){(Array.isArray(value)?value:[value]).forEach(v=>found.push(String(v).trim()));}});});
   return [...new Set(found.filter(Boolean))];
+}
+function capInfoSenderName(row){
+  const root=row.raw_cap||{};let infos=root.info||[];if(!Array.isArray(infos))infos=[infos];
+  for(const info of infos){
+    const value=info?.sendername??info?.senderName??info?.sender_name;
+    const text=typeof value==="string"?value:(value&&typeof value==="object"?(value["#text"]||""):"");
+    if(String(text).trim())return String(text).trim();
+  }
+  return "";
 }
 function prepareAlert(row) {
   const stateCodes=normalizeStateValues(row);
@@ -244,7 +326,7 @@ function prepareAlert(row) {
     place += ", "+stateNames.join(", ");
   }
   if(!place&&stateNames.length)place=stateNames.join(", ");
-  const a={...row,stateCodes,state:stateCodes.length===1?stateCodes[0]:"",county:row.county||"",blockChannels:capBlockChannels(row),type:normalizeType(row),event:row.headline||row.event||row.event_code||"Emergency Alert",eventName:cleanEventLabel(row.event||row.event_code||"Unspecified event"),eventCode:cleanEventLabel(row.event_code||""),eventKey:(row.event_code||"NO_CODE")+"::"+(row.event||"Unspecified event"),active:isActive(row),time:formatDate(row.issued_at),place};
+  const a={...row,stateCodes,state:stateCodes.length===1?stateCodes[0]:"",county:row.county||"",sender:capInfoSenderName(row)||row.sender||"",blockChannels:capBlockChannels(row),type:normalizeType(row),event:row.headline||row.event||row.event_code||"Emergency Alert",eventName:cleanEventLabel(row.event||row.event_code||"Unspecified event"),eventCode:cleanEventLabel(row.event_code||""),eventKey:(row.event_code||"NO_CODE")+"::"+(row.event||"Unspecified event"),active:isActive(row),time:formatAlertTime(row.issued_at,row),place};
   a.priority=isPriorityAlert(a); return a;
 }
 function isTestAlert(a) {
@@ -335,7 +417,7 @@ function filteredAlerts(){
   return results.sort((a,b)=>new Date(b.issued_at||0)-new Date(a.issued_at||0));
 }
 function addTextElement(parent,tag,text,className){const e=document.createElement(tag);e.textContent=text;if(className)e.className=className;parent.appendChild(e);return e;}
-function popupFor(alert){const p=document.createElement("div");p.className="map-popup";addTextElement(p,"h3",alert.event);addTextElement(p,"p",alert.place||"Location description unavailable");addTextElement(p,"p",alert.type+" · "+(alert.active?"Active":"Expired / archived"),"popup-type");addTextElement(p,"p","Issued: "+alert.time);addTextElement(p,"p","Expires: "+formatDate(alert.expires_at));return p;}
+function popupFor(alert){const p=document.createElement("div");p.className="map-popup";addTextElement(p,"h3",alert.event);addTextElement(p,"p",alert.place||"Location description unavailable");addTextElement(p,"p",alert.type+" · "+alertStatusLabel(alert),"popup-type");addTextElement(p,"p","Issued:\n"+formatAlertTime(alert.issued_at,alert));addTextElement(p,"p","Expires:\n"+formatAlertTime(alert.expires_at,alert));if(["cancelled","updated"].includes(String(alert.status||"").toLowerCase()))addTextElement(p,"p",(alert.status==="cancelled"?"Cancelled":"Superseded")+" at:\n"+formatAlertTime(alert.updated_at,alert));return p;}
 function addAlertPopup(layer,alert,latlng,color){L.circleMarker(latlng,{radius:6,color:"#fff",weight:2,fillColor:color,fillOpacity:.95}).bindPopup(popupFor(alert)).addTo(layer);}
 function parseCapPoint(text){if(typeof text!=="string")return null;const p=text.trim().split(",");if(p.length!==2)return null;const lat=Number(p[0].trim()),lng=Number(p[1].trim());if(!Number.isFinite(lat)||!Number.isFinite(lng)||lat< -90||lat>90||lng< -180||lng>180)return null;return[lat,lng];}
 function getAlertGeometry(alert){const polygons=[],circles=[];asArray(alert.polygon).forEach(raw=>{if(typeof raw!=="string")return;const pts=raw.trim().split(/\s+/).map(parseCapPoint).filter(Boolean);if(pts.length>=3)polygons.push(pts);});asArray(alert.circle).forEach(raw=>{if(typeof raw!=="string")return;const p=raw.trim().split(/\s+/);if(p.length!==2)return;const center=parseCapPoint(p[0]),radius=Number(p[1]);if(center&&Number.isFinite(radius)&&radius>0)circles.push({center,radiusMeters:radius});});return{polygons,circles};}
@@ -461,11 +543,34 @@ function render(){
     const title=addTextElement(card,"h3","","alert-heading");const titleButton=document.createElement("button");titleButton.type="button";titleButton.className="alert-title-button";titleButton.textContent=a.event;titleButton.addEventListener("click",()=>zoomToAlert(a));title.appendChild(titleButton);
     addTextElement(card,"div",a.place||"Location unavailable","alert-location");
     const details=document.createElement("div");details.className="alert-details";details.hidden=true;
-    addTextElement(details,"div",(isTestAlert(a)?"TEST · ":"")+a.type+" · "+(a.active?"Active":"Expired / archived"),"meta");
-    addTextElement(details,"div","Issued: "+a.time+" · Expires: "+formatDate(a.expires_at),"meta");
+    addTextElement(details,"div",(isTestAlert(a)?"TEST · ":"")+a.type+" · "+alertStatusLabel(a),"meta");
+    addTextElement(details,"div","Issued:\n"+formatAlertTime(a.issued_at,a),"meta time-meta");
+    addTextElement(details,"div","Expires:\n"+formatAlertTime(a.expires_at,a),"meta time-meta");
+    if(String(a.status||"").toLowerCase()==="cancelled"){
+      addTextElement(details,"div","This alert was cancelled before its scheduled expiration, or withdrawn by its issuer.","meta");
+      addTextElement(details,"div","Cancelled at:\n"+formatAlertTime(a.updated_at,a),"meta time-meta");
+    }
+    if(String(a.status||"").toLowerCase()==="updated"){
+      addTextElement(details,"div","This alert was superseded by a newer update. See the newer alert for current information.","meta");
+      addTextElement(details,"div","Superseded at:\n"+formatAlertTime(a.updated_at,a),"meta time-meta");
+    }
+    if(a.blockChannels?.length){
+      const channelLabels={
+        CMAS:"Not sent to Wireless Emergency Alerts (WEA)",
+        EAS:"Not sent to the Emergency Alert System (EAS)",
+        NWEM:"Not sent to NOAA Weather Radio",
+        PUBLIC:"Not distributed through the IPAWS public channel"
+      };
+      const channelNote=addTextElement(details,"div","","meta");
+      a.blockChannels.forEach((channel,index)=>{
+        if(index>0)channelNote.appendChild(document.createTextNode(" · "));
+        const note=document.createElement("em");
+        note.textContent=channelLabels[String(channel).toUpperCase()]||("Not sent to "+String(channel));
+        channelNote.appendChild(note);
+      });
+    }
     if(a.eventName)addTextElement(details,"p","Event: "+cleanEventLabel(a.eventName));if(a.eventCode&&a.eventCode!==a.eventName)addTextElement(details,"p","Event code: "+cleanEventLabel(a.eventCode));
     if(a.sender)addTextElement(details,"p","Sender: "+a.sender);
-    if(a.blockChannels?.length)addTextElement(details,"p","Block channel: "+a.blockChannels.join(", "));
     if(a.description)addTextElement(details,"p",a.description);
     if(a.instruction)addTextElement(details,"p","Instructions: "+a.instruction);
     const button=document.createElement("button");button.type="button";button.className="details-button";button.textContent="Show details";button.setAttribute("aria-expanded","false");button.addEventListener("click",()=>{const open=details.hidden;details.hidden=!open;button.textContent=open?"Hide details":"Show details";button.setAttribute("aria-expanded",String(open));});
