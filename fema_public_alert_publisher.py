@@ -347,7 +347,15 @@ def parse_cap(xml_bytes, feed_name):
 
     event_codes = []
     same_codes = []
+    block_channels = []
     for info_node in children(root, "info"):
+        for parameter in children(info_node, "parameter"):
+            value_name = first_text(parameter, "valueName").strip().upper()
+            value = first_text(parameter, "value").strip()
+            if value_name == "BLOCKCHANNEL" and value:
+                for channel in re.split(r"[,;\s]+", value):
+                    if channel and channel not in block_channels:
+                        block_channels.append(channel)
         for code_node in children(info_node, "eventCode"):
             value_name = first_text(code_node, "valueName")
             value = first_text(code_node, "value")
@@ -524,6 +532,7 @@ def parse_cap(xml_bytes, feed_name):
             ],
             "areas": areas_json,
             "coordinate_location": coordinate_location,
+            "blockchannel": block_channels,
         },
         "polygon": polygons,
         "circle": circles,
