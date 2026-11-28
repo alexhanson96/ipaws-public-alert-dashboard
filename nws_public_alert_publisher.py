@@ -17,10 +17,11 @@ Optional environment variables:
     LOG_LEVEL             (default: INFO)
     NWS_USER_AGENT        (default: IPAWS Alert Monitoring Service + website URL)
     NWS_MAX_PAGES         (default: 20; 500 alerts per page)
+    NWS_LOOKBACK_MINUTES  (default: 25; only fetch alerts issued since this time)
 
-The NWS API's /alerts endpoint covers alerts issued over the previous
-seven days. The script does not delete old Supabase rows, so previously
-ingested alerts remain available in the site's historical archive.
+The NWS API's /alerts endpoint is restricted to a recent sent-time window
+(default 25 minutes). The script does not delete old Supabase rows, so
+previously ingested alerts remain available in the site's historical archive.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ import os
 import re
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Any
 from urllib.parse import urlparse
 
@@ -43,6 +44,7 @@ NWS_API_HOST = "api.weather.gov"
 SUPABASE_TABLE = "alerts"
 PAGE_SIZE = 500
 UPSERT_BATCH_SIZE = 100
+EXISTING_LOOKUP_BATCH_SIZE = 20
 
 STATE_NAMES = {
     "AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas",
@@ -224,6 +226,18 @@ def geojson_to_cap_polygons(geometry: Any) -> list[str]:
     return converted
 
 
+def is_nws_keepalive(feature: dict[str, Any]) -> bool:
+    """Identify NWS transport/system heartbeat messages, not public alerts."""
+    properties = feature.get("properties") or {}
+    if not isinstance(properties, dict):
+        return False
+    identifier = (text_value(properties.get("id")) or text_value(feature.get("id")) or "").upper()
+    event = (text_value(properties.get("event")) or "").strip().upper()
+    # KEEPALIVE is the distinctive identifier signature observed in these
+    # recurring NWS monitoring records. Require the test-event label too.
+    return "KEEPALIVE" in identifier and event == "TEST MESSAGE"
+
+
 def derive_record(feature: dict[str, Any]) -> dict[str, Any] | None:
     properties = feature.get("properties") or {}
     if not isinstance(properties, dict):
@@ -326,10 +340,16 @@ def make_nws_session() -> requests.Session:
     return session
 
 
-def fetch_all_nws_alerts(session: requests.Session, timeout: int, max_pages: int) -> list[dict[str, Any]]:
-    """Fetch the seven-day NWS alert collection, following API pagination."""
+def fetch_all_nws_alerts(
+    session: requests.Session, timeout: int, max_pages: int, lookback_minutes: int
+) -> list[dict[str, Any]]:
+    """Fetch alerts issued within the recent lookback window."""
     url = NWS_ALERTS_URL
-    params: dict[str, Any] | None = {"limit": PAGE_SIZE}
+    since = datetime.now(timezone.utc) - timedelta(minutes=lookback_minutes)
+    params: dict[str, Any] | None = {
+        "limit": PAGE_SIZE,
+        "start": since.isoformat(timespec="seconds").replace("+00:00", "Z"),
+    }
     features: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
     seen_ids: set[str] = set()
@@ -412,7 +432,7 @@ def get_existing_sources(
         "Authorization": f"Bearer {supabase_key}",
     }
 
-    for batch in chunks(identifiers, UPSERT_BATCH_SIZE):
+    for batch in chunks(identifiers, EXISTING_LOOKUP_BATCH_SIZE):
         in_filter = "in.(" + ",".join(batch) + ")"
         response = session.get(
             endpoint,
@@ -502,20 +522,28 @@ def main() -> int:
         supabase_key = required_env("SUPABASE_SECRET_KEY")
         timeout = int(os.getenv("REQUEST_TIMEOUT", "30"))
         max_pages = int(os.getenv("NWS_MAX_PAGES", "20"))
-        if timeout < 1 or max_pages < 1:
-            raise ValueError("REQUEST_TIMEOUT and NWS_MAX_PAGES must be positive integers")
+        lookback_minutes = int(os.getenv("NWS_LOOKBACK_MINUTES", "25"))
+        if timeout < 1 or max_pages < 1 or lookback_minutes < 1:
+            raise ValueError("REQUEST_TIMEOUT, NWS_MAX_PAGES, and NWS_LOOKBACK_MINUTES must be positive integers")
 
         session = make_nws_session()
 
         logging.info("Starting NWS public alert publisher")
-        logging.info("Source: %s (seven-day alert collection)", NWS_ALERTS_URL)
+        logging.info(
+            "Source: %s (last %s minutes; sent-time filter)",
+            NWS_ALERTS_URL, lookback_minutes,
+        )
 
-        features = fetch_all_nws_alerts(session, timeout, max_pages)
+        features = fetch_all_nws_alerts(session, timeout, max_pages, lookback_minutes)
         logging.info("Fetched %s unique NWS alert features", len(features))
 
         records: list[dict[str, Any]] = []
         skipped = 0
+        skipped_keepalive = 0
         for feature in features:
+            if is_nws_keepalive(feature):
+                skipped_keepalive += 1
+                continue
             record = derive_record(feature)
             if record:
                 records.append(record)
@@ -526,6 +554,8 @@ def main() -> int:
             "Prepared %s NWS records; skipped %s invalid features",
             len(records), skipped,
         )
+        if skipped_keepalive:
+            logging.info("Ignored %s NWS KEEPALIVE test heartbeat messages", skipped_keepalive)
 
         published = upsert_records(
             session, supabase_url, supabase_key, records, timeout
