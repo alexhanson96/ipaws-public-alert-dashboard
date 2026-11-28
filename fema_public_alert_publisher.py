@@ -1,543 +1,79 @@
-#!/usr/bin/env python3
-"""
-FEMA-only public IPAWS alert publisher.
-
-Fetches CAP alerts from the FEMA EAS and FEMA PublicWEA recent feeds and
-upserts them into the public.alerts Supabase table.
-
-This script is intentionally separate from the existing GlobalEAS/email
-monitor. It does not contact GlobalEAS and does not send email.
-
-Required environment variables:
-  SUPABASE_URL
-  SUPABASE_SECRET_KEY
-
-Optional environment variables:
-  FEMA_EAS_ENABLED=true
-  FEMA_EAS_BASE_URL=https://apps.fema.gov/IPAWSOPEN_EAS_SERVICE/rest/eas/recent/
-  FEMA_EAS_LOOKBACK_MINUTES=25
-  FEMA_WEA_ENABLED=true
-  FEMA_WEA_BASE_URL=https://apps.fema.gov/IPAWSOPEN_EAS_SERVICE/rest/PublicWEA/recent/
-  FEMA_WEA_LOOKBACK_MINUTES=25
-  REQUEST_TIMEOUT=30
-  USER_AGENT=FEMA-IPAWS-Public-Alert-Publisher/1.0
-  LOG_LEVEL=INFO
-"""
-
-import json
-import logging
-import os
-import re
-import time
-import urllib.error
-import urllib.request
-import xml.etree.ElementTree as ET
-
-from datetime import datetime, timedelta, timezone
-from urllib.parse import quote
 
 
-# ---------------------------------------------------------------------
-# Configuration
-# ---------------------------------------------------------------------
+def run_supabase_write_test():
+    """Upsert two unmistakable synthetic rows, then upsert them again.
 
-SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
-SUPABASE_SECRET_KEY = os.getenv("SUPABASE_SECRET_KEY", "").strip()
+    The second pass deliberately exercises the conflict/update path using
+    the same CAP identifiers. These rows are not FEMA alerts and are only
+    intended for a private test deployment.
+    """
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    active_expires = (now + timedelta(minutes=35)).isoformat()
+    archive_issued = now - timedelta(hours=2)
+    archive_expires = now - timedelta(hours=1)
 
-FEMA_EAS_ENABLED = os.getenv("FEMA_EAS_ENABLED", "true").lower() in {
-    "1", "true", "yes"
-}
-FEMA_EAS_BASE_URL = os.getenv(
-    "FEMA_EAS_BASE_URL",
-    "https://apps.fema.gov/IPAWSOPEN_EAS_SERVICE/rest/eas/recent/",
-).strip()
-FEMA_EAS_LOOKBACK_MINUTES = int(
-    os.getenv("FEMA_EAS_LOOKBACK_MINUTES", "25")
-)
+    common = {
+        "sender": "internal-test",
+        "source": "INTERNAL TEST - NOT A FEMA ALERT",
+        "event": "SUPABASE DATABASE WRITE TEST",
+        "event_code": "TEST",
+        "alert_type": "OTHER",
+        "description": (
+            "Synthetic record used only to verify Supabase insert and update "
+            "permissions. This is not an actual emergency alert."
+        ),
+        "instruction": "No action is required. This is a test record.",
+        "state": "TEST ONLY",
+        "state_code": "",
+        "county": "TEST RECORD - NOT A REAL LOCATION",
+        "county_code": "",
+        "area_description": "TEST RECORD - NOT A REAL LOCATION",
+        "geocode": {"test_record": True},
+        "polygon": [],
+        "circle": [],
+        "raw_cap": {"test_record": True, "not_a_fema_alert": True},
+        "updated_at": now_iso,
+    }
 
-FEMA_WEA_ENABLED = os.getenv("FEMA_WEA_ENABLED", "true").lower() in {
-    "1", "true", "yes"
-}
-FEMA_WEA_BASE_URL = os.getenv(
-    "FEMA_WEA_BASE_URL",
-    "https://apps.fema.gov/IPAWSOPEN_EAS_SERVICE/rest/PublicWEA/recent/",
-).strip()
-FEMA_WEA_LOOKBACK_MINUTES = int(
-    os.getenv("FEMA_WEA_LOOKBACK_MINUTES", "25")
-)
-
-REQUEST_TIMEOUT = int(os.getenv("REQUEST_TIMEOUT", "30"))
-USER_AGENT = os.getenv(
-    "USER_AGENT", "FEMA-IPAWS-Public-Alert-Publisher/1.0"
-)
-LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
-SUPABASE_TABLE = "alerts"
-UPSERT_BATCH_SIZE = 100
-
-US_STATE_FIPS = {
-    "01": "Alabama", "02": "Alaska", "04": "Arizona",
-    "05": "Arkansas", "06": "California", "08": "Colorado",
-    "09": "Connecticut", "10": "Delaware", "12": "Florida",
-    "13": "Georgia", "15": "Hawaii", "16": "Idaho",
-    "17": "Illinois", "18": "Indiana", "19": "Iowa",
-    "20": "Kansas", "21": "Kentucky", "22": "Louisiana",
-    "23": "Maine", "24": "Maryland", "25": "Massachusetts",
-    "26": "Michigan", "27": "Minnesota", "28": "Mississippi",
-    "29": "Missouri", "30": "Montana", "31": "Nebraska",
-    "32": "Nevada", "33": "New Hampshire", "34": "New Jersey",
-    "35": "New Mexico", "36": "New York", "37": "North Carolina",
-    "38": "North Dakota", "39": "Ohio", "40": "Oklahoma",
-    "41": "Oregon", "42": "Pennsylvania", "44": "Rhode Island",
-    "45": "South Carolina", "46": "South Dakota", "47": "Tennessee",
-    "48": "Texas", "49": "Utah", "50": "Vermont",
-    "51": "Virginia", "53": "Washington", "54": "West Virginia",
-    "55": "Wisconsin", "56": "Wyoming",
-}
-
-logging.basicConfig(
-    level=getattr(logging, LOG_LEVEL, logging.INFO),
-    format="%(asctime)s %(levelname)s: %(message)s",
-)
-log = logging.getLogger("fema-public-alert-publisher")
-
-
-# ---------------------------------------------------------------------
-# XML and CAP helpers
-# ---------------------------------------------------------------------
-
-def local_name(tag):
-    return tag.rsplit("}", 1)[-1].lower()
-
-
-def children(element, name):
-    return [child for child in list(element)
-            if local_name(child.tag) == name.lower()]
-
-
-def first_text(element, name, default=""):
-    found = children(element, name)
-    if not found:
-        return default
-    return " ".join("".join(found[0].itertext()).split())
-
-
-def all_text(element, name):
-    return [
-        " ".join("".join(node.itertext()).split())
-        for node in children(element, name)
+    test_records = [
+        {
+            **common,
+            "cap_identifier": "INTERNAL-SUPABASE-WRITE-TEST-ACTIVE",
+            "headline": "TEST ONLY - Supabase active-record write check",
+            "issued_at": now_iso,
+            "effective_at": now_iso,
+            "expires_at": active_expires,
+            "status": "active",
+        },
+        {
+            **common,
+            "cap_identifier": "INTERNAL-SUPABASE-WRITE-TEST-ARCHIVE",
+            "headline": "TEST ONLY - Supabase archived-record write check",
+            "issued_at": archive_issued.isoformat(),
+            "effective_at": archive_issued.isoformat(),
+            "expires_at": archive_expires.isoformat(),
+            "status": "expired",
+        },
     ]
 
-
-def parse_dt(value):
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(
-            value.strip().replace("Z", "+00:00")
-        )
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
-        return parsed.astimezone(timezone.utc)
-    except ValueError:
-        return None
-
-
-def iso_or_none(value):
-    parsed = parse_dt(value)
-    return parsed.isoformat() if parsed else None
-
-
-def xml_to_json(element):
-    """Convert an XML element to a JSON-compatible structure."""
-    result = {}
-
-    for key, value in element.attrib.items():
-        result[f"@{key}"] = value
-
-    grouped = {}
-    for child in list(element):
-        key = local_name(child.tag)
-        grouped.setdefault(key, []).append(xml_to_json(child))
-
-    for key, values in grouped.items():
-        result[key] = values[0] if len(values) == 1 else values
-
-    text_value = (element.text or "").strip()
-    if text_value:
-        if result:
-            result["#text"] = text_value
-        else:
-            return text_value
-
-    return result
-
-
-def http_get(url):
-    request = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": USER_AGENT,
-            "Accept": "application/atom+xml, application/xml, text/xml, */*",
-        },
+    log.warning(
+        "SUPABASE WRITE TEST ENABLED: sending 2 clearly labeled synthetic "
+        "records. These are NOT FEMA alerts."
     )
-    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
-        return response.read()
-
-
-def geocode_state_county(item):
-    value = re.sub(r"\D", "", str(item.get("value", "")))
-    name = str(item.get("valueName", "")).lower()
-
-    # SAME county code: 0 + 2-digit state + 3-digit county.
-    if len(value) == 6 and value.startswith("0"):
-        return value[1:3], value[3:6]
-
-    # Five-digit FIPS/SAME-style state+county code.
-    if len(value) == 5 and ("fips" in name or "same" in name):
-        return value[:2], value[2:5]
-
-    # State-only FIPS code.
-    if len(value) == 2 and ("fips" in name or "same" in name):
-        return value, None
-
-    return None, None
-
-
-def choose_info(root):
-    infos = children(root, "info")
-    if not infos:
-        return None
-    for info in infos:
-        language = first_text(info, "language").lower()
-        if language.startswith("en"):
-            return info
-    return infos[0]
-
-
-def parse_cap(xml_bytes, feed_name):
-    root = ET.fromstring(xml_bytes)
-    if local_name(root.tag) != "alert":
-        root = next(
-            (node for node in root.iter()
-             if local_name(node.tag) == "alert"),
-            None,
-        )
-    if root is None:
-        raise ValueError("FEMA feed item did not contain a CAP alert element.")
-
-    identifier = first_text(root, "identifier")
-    if not identifier:
-        raise ValueError("CAP alert is missing its identifier.")
-
-    sent = first_text(root, "sent")
-    info = choose_info(root)
-
-    event = first_text(info, "event") if info is not None else ""
-    headline = first_text(info, "headline") if info is not None else ""
-    description = first_text(info, "description") if info is not None else ""
-    instruction = first_text(info, "instruction") if info is not None else ""
-    effective = (
-        first_text(info, "effective") or first_text(info, "onset")
-        if info is not None else ""
-    )
-    expires = first_text(info, "expires") if info is not None else ""
-
-    event_codes = []
-    same_codes = []
-    for info_node in children(root, "info"):
-        for code_node in children(info_node, "eventCode"):
-            value_name = first_text(code_node, "valueName")
-            value = first_text(code_node, "value")
-            if value_name or value:
-                event_codes.append({"valueName": value_name, "value": value})
-                if "same" in value_name.lower() and value:
-                    same_codes.append(value.upper())
-
-    for code_node in children(root, "code"):
-        value_name = code_node.attrib.get("valueName", "")
-        value = " ".join("".join(code_node.itertext()).split())
-        if value_name or value:
-            event_codes.append({"valueName": value_name, "value": value})
-            if "same" in value_name.lower() and value:
-                same_codes.append(value.upper())
-
-    known_codes = {
-        "EAN", "EAT", "NIC", "NPT", "RMT", "RWT",
-        "CEM", "LAE", "TOR", "SVR", "FFW",
-    }
-    if not same_codes:
-        for item in event_codes:
-            value = str(item.get("value", "")).upper()
-            if value in known_codes:
-                same_codes.append(value)
-
-    event_code = next(iter(same_codes), "")
-
-    all_geocodes = []
-    area_descriptions = []
-    polygons = []
-    circles = []
-    areas_json = []
-
-    for info_node in children(root, "info"):
-        for area in children(info_node, "area"):
-            area_desc = first_text(area, "areaDesc")
-            if area_desc and area_desc not in area_descriptions:
-                area_descriptions.append(area_desc)
-
-            area_geocodes = []
-            for geo in children(area, "geocode"):
-                item = {
-                    "valueName": first_text(geo, "valueName"),
-                    "value": first_text(geo, "value"),
-                }
-                area_geocodes.append(item)
-                all_geocodes.append(item)
-
-            area_polygons = all_text(area, "polygon")
-            area_circles = all_text(area, "circle")
-            polygons.extend(area_polygons)
-            circles.extend(area_circles)
-
-            areas_json.append({
-                "areaDesc": area_desc,
-                "geocodes": area_geocodes,
-                "polygons": area_polygons,
-                "circles": area_circles,
-            })
-
-    state_codes = []
-    county_codes = []
-    for item in all_geocodes:
-        state_code, county_code = geocode_state_county(item)
-        if state_code in US_STATE_FIPS:
-            if state_code not in state_codes:
-                state_codes.append(state_code)
-            if county_code and county_code != "000":
-                pair = (state_code, county_code)
-                if pair not in county_codes:
-                    county_codes.append(pair)
-
-    state_names = [US_STATE_FIPS[code] for code in state_codes]
-    # The table has one state/county text field. Keep every recognized
-    # state/county in comma-separated form; the full codes remain in geocode.
-    state_value = ", ".join(state_names)
-    state_code_value = ", ".join(state_codes)
-    county_code_value = ", ".join(
-        f"{state_code}{county_code}" for state_code, county_code in county_codes
-    )
-
-    # Area descriptions are the best source-provided human-readable
-    # geography; retain them all rather than guessing a county name.
-    county_value = "; ".join(area_descriptions)
-
-    if event_code == "RWT":
-        alert_type = "RWT"
-    elif event_code == "CEM":
-        alert_type = "CEM"
-    elif feed_name == "WEA":
-        alert_type = "WEA"
-    elif feed_name == "EAS":
-        alert_type = "EAS"
-    else:
-        alert_type = "OTHER"
-
-    expires_dt = parse_dt(expires)
-    msg_type = first_text(root, "msgType").lower()
-    if msg_type == "cancel":
-        record_status = "cancelled"
-    elif expires_dt and expires_dt <= datetime.now(timezone.utc):
-        record_status = "expired"
-    else:
-        record_status = "active"
-
-    return {
-        "cap_identifier": identifier,
-        "sender": first_text(root, "sender"),
-        "source": f"FEMA {feed_name}",
-        "event": event,
-        "event_code": event_code,
-        "alert_type": alert_type,
-        "headline": headline or event or "Emergency alert",
-        "description": description,
-        "instruction": instruction,
-        "state": state_value,
-        "state_code": state_code_value,
-        "county": county_value,
-        "county_code": county_code_value,
-        "area_description": "; ".join(area_descriptions),
-        "geocode": {
-            "items": all_geocodes,
-            "states": [
-                {"name": US_STATE_FIPS[code], "fips": code}
-                for code in state_codes
-            ],
-            "counties": [
-                {"state_fips": state_code, "county_fips": county_code}
-                for state_code, county_code in county_codes
-            ],
-            "areas": areas_json,
-        },
-        "polygon": polygons,
-        "circle": circles,
-        "issued_at": iso_or_none(sent),
-        "effective_at": iso_or_none(effective),
-        "expires_at": iso_or_none(expires),
-        "status": record_status,
-        "raw_cap": xml_to_json(root),
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
-
-
-# ---------------------------------------------------------------------
-# FEMA feed retrieval
-# ---------------------------------------------------------------------
-
-def fetch_fema_feed(feed_name, base_url, lookback_minutes):
-    since = datetime.now(timezone.utc) - timedelta(minutes=lookback_minutes)
-    timestamp = since.strftime("%Y-%m-%dT%H:%M:%SZ")
-    feed_url = base_url.rstrip("/") + "/" + quote(timestamp, safe=":-TZ")
-    log.info("Requesting FEMA %s feed since %s.", feed_name, timestamp)
-
-    raw = http_get(feed_url)
-    root = ET.fromstring(raw)
-
-    if local_name(root.tag) == "alert":
-        alert_nodes = [root]
-    else:
-        alert_nodes = [
-            node for node in root.iter()
-            if local_name(node.tag) == "alert"
-        ]
-
-    records = []
-    seen = set()
-    for node in alert_nodes:
-        try:
-            xml_bytes = ET.tostring(
-                node, encoding="utf-8", xml_declaration=True
-            )
-            record = parse_cap(xml_bytes, feed_name)
-            if record["cap_identifier"] not in seen:
-                records.append(record)
-                seen.add(record["cap_identifier"])
-        except Exception:
-            log.exception("Could not parse a CAP alert from FEMA %s.", feed_name)
-
-    log.info("FEMA %s feed returned %d unique CAP alert(s).",
-             feed_name, len(records))
-    return records
-
-
-def fetch_all_fema_alerts():
-    collected = []
-    successes = 0
-    failures = 0
-
-    feeds = []
-    if FEMA_EAS_ENABLED:
-        feeds.append(("EAS", FEMA_EAS_BASE_URL, FEMA_EAS_LOOKBACK_MINUTES))
-    if FEMA_WEA_ENABLED:
-        feeds.append(("WEA", FEMA_WEA_BASE_URL, FEMA_WEA_LOOKBACK_MINUTES))
-
-    if not feeds:
-        raise RuntimeError("Both FEMA feeds are disabled; nothing to publish.")
-
-    for feed_name, base_url, lookback in feeds:
-        try:
-            collected.extend(fetch_fema_feed(feed_name, base_url, lookback))
-            successes += 1
-        except Exception:
-            failures += 1
-            log.exception("FEMA %s feed retrieval failed.", feed_name)
-
-    if successes == 0:
-        raise RuntimeError("All enabled FEMA feeds failed; nothing was published.")
-
-    # Merge duplicate CAP identifiers found in both FEMA feeds.
-    combined = {}
-    for record in collected:
-        cap_id = record["cap_identifier"]
-        if cap_id not in combined:
-            combined[cap_id] = record
-            continue
-
-        existing = combined[cap_id]
-        source_names = list(dict.fromkeys(
-            [part.strip() for part in
-             (existing["source"] + ", " + record["source"]).split(",")]
-        ))
-        existing["source"] = ", ".join(source_names)
-
-        # Prefer the record with more complete CAP content/geography.
-        if (
-            len(json.dumps(record.get("raw_cap", {})))
-            > len(json.dumps(existing.get("raw_cap", {})))
-        ):
-            record["source"] = existing["source"]
-            combined[cap_id] = record
-
+    first_pass = supabase_upsert(test_records)
     log.info(
-        "FEMA collection complete: %d retrieved record(s), %d unique "
-        "CAP identifier(s), %d feed failure(s).",
-        len(collected), len(combined), failures,
-    )
-    return list(combined.values())
-
-
-# ---------------------------------------------------------------------
-# Supabase publishing
-# ---------------------------------------------------------------------
-
-def supabase_upsert(records):
-    if not records:
-        log.info("No new FEMA records in the requested lookback window.")
-        return 0
-
-    endpoint = (
-        f"{SUPABASE_URL}/rest/v1/{SUPABASE_TABLE}"
-        "?on_conflict=cap_identifier"
+        "Supabase test first pass succeeded: %d test row(s) inserted or upserted.",
+        first_pass,
     )
 
-    headers = {
-        "apikey": SUPABASE_SECRET_KEY,
-        "Authorization": f"Bearer {SUPABASE_SECRET_KEY}",
-        "Content-Type": "application/json",
-        "Prefer": "resolution=merge-duplicates,return=minimal",
-        "User-Agent": USER_AGENT,
-    }
-
-    total = 0
-    for start in range(0, len(records), UPSERT_BATCH_SIZE):
-        batch = records[start:start + UPSERT_BATCH_SIZE]
-        body = json.dumps(batch, ensure_ascii=False).encode("utf-8")
-        request = urllib.request.Request(
-            endpoint,
-            data=body,
-            headers=headers,
-            method="POST",
-        )
-
-        try:
-            with urllib.request.urlopen(
-                request, timeout=REQUEST_TIMEOUT
-            ) as response:
-                if response.status not in (200, 201, 204):
-                    raise RuntimeError(
-                        f"Supabase returned unexpected HTTP {response.status}."
-                    )
-            total += len(batch)
-            log.info(
-                "Published/upserted batch of %d alert(s) to Supabase.",
-                len(batch),
-            )
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")
-            raise RuntimeError(
-                f"Supabase upsert failed (HTTP {exc.code}): {detail}"
-            ) from exc
-
-    return total
+    # Same CAP identifiers again: this confirms the upsert/update path.
+    second_pass = supabase_upsert(test_records)
+    log.info(
+        "Supabase test second pass succeeded: %d test row(s) upserted again; "
+        "insert/update permissions appear functional.",
+        second_pass,
+    )
 
 
 # ---------------------------------------------------------------------
@@ -568,6 +104,9 @@ def main():
 
     records = fetch_all_fema_alerts()
     published = supabase_upsert(records)
+
+    if SUPABASE_WRITE_TEST_ENABLED:
+        run_supabase_write_test()
 
     log.info(
         "Publisher run complete: %d unique FEMA alert(s) upserted.",
