@@ -1,0 +1,359 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>National IPAWS Alert Monitor</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root {
+  --navy: #19344d;
+  --blue: #28618a;
+  --background: #f3f6f9;
+  --border: #dce3e9;
+  --muted: #687887;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: var(--background);
+  color: #233443;
+}
+header {
+  background: var(--navy);
+  color: white;
+  padding: 25px 20px;
+}
+.header-inner, main, footer {
+  max-width: 1200px;
+  margin: auto;
+}
+header h1 {
+  margin: 0;
+  font-size: 27px;
+  letter-spacing: .5px;
+}
+header p { color: #cbd9e5; margin-bottom: 0; }
+.status {
+  display: inline-block;
+  background: #216b50;
+  color: white;
+  border-radius: 20px;
+  padding: 5px 11px;
+  font-size: 11px;
+  margin-top: 13px;
+}
+main { padding: 25px 18px 45px; }
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-bottom: 22px;
+}
+.stat, .panel {
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 17px;
+}
+.stat strong { display: block; font-size: 27px; color: var(--navy); }
+.stat span { color: var(--muted); font-size: 13px; }
+.panel { margin-bottom: 20px; }
+h2 { color: var(--navy); font-size: 19px; margin: 0 0 15px; }
+.filters {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 13px;
+}
+label { display: block; font-size: 12px; font-weight: bold; margin-bottom: 6px; }
+select, input {
+  width: 100%;
+  padding: 11px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  font-size: 14px;
+}
+.tabs { display: flex; gap: 8px; margin-bottom: 15px; }
+button {
+  cursor: pointer;
+  border: 0;
+  padding: 10px 15px;
+  border-radius: 6px;
+  background: #e8eef3;
+  color: var(--navy);
+  font-weight: bold;
+}
+button.selected { background: var(--blue); color: white; }
+#map { height: 390px; border-radius: 7px; z-index: 1; }
+.alert {
+  border: 1px solid var(--border);
+  border-left: 5px solid var(--blue);
+  border-radius: 6px;
+  padding: 14px;
+  margin-bottom: 11px;
+  background: white;
+}
+.alert.RWT { border-left-color: #8996a3; }
+.alert.WEA { border-left-color: #c04435; }
+.alert.CEM { border-left-color: #b47b20; }
+.alert.EAS { border-left-color: #28618a; }
+.alert h3 { margin: 0 0 6px; font-size: 16px; }
+.meta { color: var(--muted); font-size: 12px; line-height: 1.7; }
+.tag {
+  display: inline-block;
+  background: #edf2f6;
+  color: #40566a;
+  padding: 4px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: bold;
+}
+.expired { opacity: .75; }
+.empty { color: var(--muted); padding: 20px 0; }
+.subscribe {
+  background: var(--navy);
+  color: white;
+  border-radius: 9px;
+  padding: 24px;
+}
+.subscribe h2 { color: white; }
+.subscribe p { color: #d1deea; font-size: 14px; }
+.subscribe-form {
+  display: flex;
+  gap: 9px;
+  max-width: 600px;
+}
+.subscribe-form input { flex: 1; }
+.subscribe-form button { background: #4b91bd; color: white; }
+.note { font-size: 11px; color: #d1deea; margin-top: 12px; }
+footer { padding: 20px; color: var(--muted); font-size: 12px; }
+@media(max-width:650px) {
+  .stats { grid-template-columns: 1fr 1fr; }
+  .filters { grid-template-columns: 1fr; }
+  .subscribe-form { flex-direction: column; }
+  #map { height: 300px; }
+  header h1 { font-size: 22px; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <h1>NATIONAL IPAWS ALERT MONITOR</h1>
+    <p>Nationwide public emergency alert information</p>
+    <span class="status">● DASHBOARD PREVIEW</span>
+  </div>
+</header>
+
+<main>
+  <div class="stats">
+    <div class="stat">
+      <strong id="activeCount">0</strong>
+      <span>Active alerts</span>
+    </div>
+    <div class="stat">
+      <strong>50</strong>
+      <span>States covered</span>
+    </div>
+    <div class="stat">
+      <strong id="archiveCount">0</strong>
+      <span>Archived alerts</span>
+    </div>
+  </div>
+
+  <section class="panel">
+    <h2>Filter alerts</h2>
+    <div class="filters">
+      <div>
+        <label for="stateFilter">STATE</label>
+        <select id="stateFilter">
+          <option value="">All states</option>
+        </select>
+      </div>
+      <div>
+        <label for="countyFilter">COUNTY</label>
+        <select id="countyFilter">
+          <option value="">All counties</option>
+        </select>
+      </div>
+      <div>
+        <label for="typeFilter">ALERT TYPE</label>
+        <select id="typeFilter">
+          <option value="">All alert types</option>
+          <option value="WEA">WEA</option>
+          <option value="EAS">EAS</option>
+          <option value="CEM">CEM</option>
+          <option value="RWT">RWT</option>
+          <option value="OTHER">Other</option>
+        </select>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>National alert map</h2>
+    <div id="map"></div>
+    <p class="meta">Map markers in this preview represent fictional sample alerts.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Alert activity</h2>
+    <div class="tabs">
+      <button id="activeTab" class="selected">Active alerts</button>
+      <button id="archiveTab">Historical archive</button>
+    </div>
+    <div id="alertList"></div>
+  </section>
+
+  <section class="subscribe">
+    <h2>Get email alerts</h2>
+    <p>Sign up for customized emergency alert notifications by state, county, and alert type.</p>
+    <form class="subscribe-form" id="subscribeForm">
+      <input type="email" placeholder="Enter your email address" required>
+      <button type="submit">Sign up</button>
+    </form>
+    <p class="note">Subscription registration is not yet connected. This feature will be activated in a later development stage.</p>
+  </section>
+</main>
+
+<footer>
+  Independent public-information project. Not affiliated with FEMA or any government agency.
+  Always follow official emergency instructions.
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const states = [
+["AL","Alabama"],["AK","Alaska"],["AZ","Arizona"],["AR","Arkansas"],
+["CA","California"],["CO","Colorado"],["CT","Connecticut"],["DE","Delaware"],
+["FL","Florida"],["GA","Georgia"],["HI","Hawaii"],["ID","Idaho"],
+["IL","Illinois"],["IN","Indiana"],["IA","Iowa"],["KS","Kansas"],
+["KY","Kentucky"],["LA","Louisiana"],["ME","Maine"],["MD","Maryland"],
+["MA","Massachusetts"],["MI","Michigan"],["MN","Minnesota"],["MS","Mississippi"],
+["MO","Missouri"],["MT","Montana"],["NE","Nebraska"],["NV","Nevada"],
+["NH","New Hampshire"],["NJ","New Jersey"],["NM","New Mexico"],["NY","New York"],
+["NC","North Carolina"],["ND","North Dakota"],["OH","Ohio"],["OK","Oklahoma"],
+["OR","Oregon"],["PA","Pennsylvania"],["RI","Rhode Island"],["SC","South Carolina"],
+["SD","South Dakota"],["TN","Tennessee"],["TX","Texas"],["UT","Utah"],
+["VT","Vermont"],["VA","Virginia"],["WA","Washington"],["WV","West Virginia"],
+["WI","Wisconsin"],["WY","Wyoming"]
+];
+
+const alerts = [
+{id:1,event:"Required Weekly Test",type:"RWT",state:"MN",county:"Hennepin",place:"Hennepin County, Minnesota",time:"2026-11-27 16:32 CT",active:true,lat:44.98,lng:-93.27},
+{id:2,event:"Civil Emergency Message",type:"CEM",state:"IA",county:"Polk",place:"Polk County, Iowa",time:"2026-11-27 16:18 CT",active:true,lat:41.59,lng:-93.62},
+{id:3,event:"Emergency Alert System",type:"EAS",state:"IL",county:"Cook",place:"Cook County, Illinois",time:"2026-11-27 15:56 CT",active:true,lat:41.84,lng:-87.82},
+{id:4,event:"Wireless Emergency Alert",type:"WEA",state:"CA",county:"Los Angeles",place:"Los Angeles County, California",time:"2026-11-27 14:45 CT",active:true,lat:34.05,lng:-118.24},
+{id:5,event:"Required Weekly Test",type:"RWT",state:"WI",county:"Dane",place:"Dane County, Wisconsin",time:"2026-11-26 11:00 CT",active:false,lat:43.07,lng:-89.40},
+{id:6,event:"Civil Emergency Message",type:"CEM",state:"TX",county:"Harris",place:"Harris County, Texas",time:"2026-11-25 09:20 CT",active:false,lat:29.76,lng:-95.37}
+];
+
+const stateFilter = document.getElementById("stateFilter");
+const countyFilter = document.getElementById("countyFilter");
+const typeFilter = document.getElementById("typeFilter");
+let view = "active";
+
+states.forEach(([code,name]) => {
+  const option = document.createElement("option");
+  option.value = code;
+  option.textContent = name;
+  stateFilter.appendChild(option);
+});
+
+const map = L.map("map").setView([39.5,-98.35],4);
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+}).addTo(map);
+
+const markerLayer = L.layerGroup().addTo(map);
+
+function updateCounties() {
+  const selectedState = stateFilter.value;
+  const counties = [...new Set(alerts
+    .filter(a => !selectedState || a.state === selectedState)
+    .map(a => a.county))].sort();
+
+  countyFilter.innerHTML = '<option value="">All counties</option>';
+  counties.forEach(county => {
+    const option = document.createElement("option");
+    option.value = county;
+    option.textContent = county + " County";
+    countyFilter.appendChild(option);
+  });
+}
+
+function filteredAlerts() {
+  return alerts.filter(a => {
+    const stateOK = !stateFilter.value || a.state === stateFilter.value;
+    const countyOK = !countyFilter.value || a.county === countyFilter.value;
+    const typeOK = !typeFilter.value ||
+      (typeFilter.value === "OTHER" ? !["WEA","EAS","CEM","RWT"].includes(a.type) : a.type === typeFilter.value);
+    const viewOK = view === "active" ? a.active : !a.active;
+    return stateOK && countyOK && typeOK && viewOK;
+  });
+}
+
+function render() {
+  const results = filteredAlerts();
+  const list = document.getElementById("alertList");
+
+  list.innerHTML = "";
+  if (!results.length) {
+    list.innerHTML = '<p class="empty">No alerts match these filters in this preview.</p>';
+  }
+
+  results.forEach(a => {
+    const card = document.createElement("div");
+    card.className = "alert " + a.type + (a.active ? "" : " expired");
+    card.innerHTML = `
+      <h3>${a.event} <span class="tag">${a.type}</span></h3>
+      <div class="meta">${a.place}<br>${a.time} · ${a.active ? "Active" : "Expired / archived"}</div>
+    `;
+    list.appendChild(card);
+  });
+
+  markerLayer.clearLayers();
+  results.forEach(a => {
+    L.marker([a.lat,a.lng]).bindPopup(
+      `<strong>${a.event}</strong><br>${a.place}<br>${a.type}`
+    ).addTo(markerLayer);
+  });
+}
+
+document.getElementById("activeCount").textContent = alerts.filter(a=>a.active).length;
+document.getElementById("archiveCount").textContent = alerts.filter(a=>!a.active).length;
+
+stateFilter.addEventListener("change", () => {
+  updateCounties();
+  render();
+});
+countyFilter.addEventListener("change",render);
+typeFilter.addEventListener("change",render);
+
+document.getElementById("activeTab").addEventListener("click",() => {
+  view = "active";
+  document.getElementById("activeTab").classList.add("selected");
+  document.getElementById("archiveTab").classList.remove("selected");
+  render();
+});
+document.getElementById("archiveTab").addEventListener("click",() => {
+  view = "archive";
+  document.getElementById("archiveTab").classList.add("selected");
+  document.getElementById("activeTab").classList.remove("selected");
+  render();
+});
+
+document.getElementById("subscribeForm").addEventListener("submit",e => {
+  e.preventDefault();
+  alert("Email subscriptions will be activated in a future update. Thank you for your interest!");
+});
+
+updateCounties();
+render();
+</script>
+</body>
+</html>
