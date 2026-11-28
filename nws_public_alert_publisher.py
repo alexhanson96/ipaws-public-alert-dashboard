@@ -18,10 +18,11 @@ Optional environment variables:
     NWS_USER_AGENT        (default: IPAWS Alert Monitoring Service + website URL)
     NWS_MAX_PAGES         (default: 20; 500 alerts per page)
     NWS_LOOKBACK_MINUTES  (default: 25)
+    NWS_RETENTION_DAYS    (default: 14)
 
 Each run requests alerts issued within the rolling lookback window.
-The script does not delete old Supabase rows, so previously ingested
-alerts remain available in the site's historical archive.
+Inactive NWS-only rows older than the retention window are deleted from
+Supabase; FEMA-originated rows and active NWS alerts are preserved.
 """
 
 from __future__ import annotations
@@ -651,6 +652,50 @@ def upsert_records(
     return published
 
 
+def delete_old_nws_alerts(
+    session: requests.Session,
+    supabase_url: str,
+    supabase_key: str,
+    retention_days: int,
+    timeout: int,
+) -> None:
+    """Delete only expired/cancelled NWS-only rows older than the retention window.
+
+    Exact source matching protects FEMA records, including records that share a
+    CAP identifier with an NWS alert. Active NWS alerts are also retained.
+    """
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=retention_days))
+    cutoff_text = cutoff.isoformat(timespec="seconds").replace("+00:00", "Z")
+    endpoint = f"{supabase_url.rstrip('/')}/rest/v1/{SUPABASE_TABLE}"
+    headers = {
+        "apikey": supabase_key,
+        "Authorization": f"Bearer {supabase_key}",
+        "Accept": "application/json",
+        "Prefer": "return=minimal",
+    }
+    response = session.delete(
+        endpoint,
+        headers=headers,
+        params={
+            "source": "eq.NWS",
+            "issued_at": f"lt.{cutoff_text}",
+            "status": "neq.active",
+        },
+        timeout=timeout,
+    )
+    if not response.ok:
+        logging.error(
+            "NWS retention cleanup failed (HTTP %s): %s",
+            response.status_code, response.text[:2000],
+        )
+        response.raise_for_status()
+    logging.info(
+        "NWS retention cleanup completed: removed inactive NWS-only records "
+        "issued before %s (retention=%s days)",
+        cutoff_text, retention_days,
+    )
+
+
 def main() -> int:
     configure_logging()
 
@@ -660,10 +705,11 @@ def main() -> int:
         timeout = int(os.getenv("REQUEST_TIMEOUT", "30"))
         max_pages = int(os.getenv("NWS_MAX_PAGES", "20"))
         lookback_minutes = int(os.getenv("NWS_LOOKBACK_MINUTES", "25"))
-        if timeout < 1 or max_pages < 1 or lookback_minutes < 1:
+        retention_days = int(os.getenv("NWS_RETENTION_DAYS", "14"))
+        if timeout < 1 or max_pages < 1 or lookback_minutes < 1 or retention_days < 1:
             raise ValueError(
-                "REQUEST_TIMEOUT, NWS_MAX_PAGES, and NWS_LOOKBACK_MINUTES "
-                "must be positive integers"
+                "REQUEST_TIMEOUT, NWS_MAX_PAGES, NWS_LOOKBACK_MINUTES, and "
+                "NWS_RETENTION_DAYS must be positive integers"
             )
 
         session = make_nws_session()
@@ -697,10 +743,16 @@ def main() -> int:
             session, supabase_url, supabase_key, records, timeout
         )
 
+        # Keep the NWS archive manageable. FEMA records are never eligible for
+        # this deletion because cleanup matches source exactly to "NWS".
+        delete_old_nws_alerts(
+            session, supabase_url, supabase_key, retention_days, timeout
+        )
+
         logging.info(
             "NWS publishing complete: %s records submitted to Supabase; "
-            "%s fetched features; FEMA duplicates preserved",
-            published, len(features),
+            "%s fetched features; FEMA duplicates preserved; NWS retention=%s days",
+            published, len(features), retention_days,
         )
         return 0
 
