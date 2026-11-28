@@ -87,7 +87,14 @@ button {
   font-weight: bold;
 }
 button.selected { background: var(--blue); color: white; }
-#map { height: 390px; border-radius: 7px; z-index: 1; }
+#map { height: 430px; border-radius: 7px; z-index: 1; }
+.map-legend { display:flex; flex-wrap:wrap; gap:12px; margin:10px 0 0; font-size:12px; color:var(--muted); }
+.legend-item { display:flex; align-items:center; gap:5px; }
+.legend-dot { width:10px; height:10px; border-radius:50%; display:inline-block; }
+.map-popup h3 { margin:0 0 6px; font-size:14px; color:var(--navy); }
+.map-popup p { margin:4px 0; font-size:12px; line-height:1.4; }
+.map-popup .popup-type { font-weight:bold; }
+@media(max-width:650px) { #map { height:340px; } }
 .alert {
   border: 1px solid var(--border);
   border-left: 5px solid var(--blue);
@@ -197,7 +204,14 @@ footer { padding: 20px; color: var(--muted); font-size: 12px; }
   <section class="panel">
     <h2>National alert map</h2>
     <div id="map"></div>
-    <p class="meta">Map markers in this preview represent fictional sample alerts.</p>
+    <div class="map-legend" aria-label="Map alert type legend">
+      <span class="legend-item"><i class="legend-dot" style="background:#c04435"></i> WEA</span>
+      <span class="legend-item"><i class="legend-dot" style="background:#28618a"></i> EAS</span>
+      <span class="legend-item"><i class="legend-dot" style="background:#b47b20"></i> CEM</span>
+      <span class="legend-item"><i class="legend-dot" style="background:#8996a3"></i> RWT</span>
+      <span class="legend-item"><i class="legend-dot" style="background:#6b55a3"></i> Other</span>
+    </div>
+    <p class="meta" id="mapNote">Map shapes and markers appear when FEMA supplies usable geographic coordinates. Alerts with only county or state codes are not assigned guessed locations.</p>
   </section>
 
   <section class="panel">
@@ -247,6 +261,25 @@ const states = [
 ["WI","Wisconsin"],["WY","Wyoming"]
 ];
 
+// FEMA's publisher stores state FIPS codes in state_code.
+const stateFipsToPostal = {
+"01":"AL","02":"AK","04":"AZ","05":"AR","06":"CA","08":"CO","09":"CT","10":"DE",
+"12":"FL","13":"GA","15":"HI","16":"ID","17":"IL","18":"IN","19":"IA","20":"KS",
+"21":"KY","22":"LA","23":"ME","24":"MD","25":"MA","26":"MI","27":"MN","28":"MS",
+"29":"MO","30":"MT","31":"NE","32":"NV","33":"NH","34":"NJ","35":"NM","36":"NY",
+"37":"NC","38":"ND","39":"OH","40":"OK","41":"OR","42":"PA","44":"RI","45":"SC",
+"46":"SD","47":"TN","48":"TX","49":"UT","50":"VT","51":"VA","53":"WA","54":"WV",
+"55":"WI","56":"WY"
+};
+
+const typeColors = {
+    WEA: "#c04435",
+    EAS: "#28618a",
+    CEM: "#b47b20",
+    RWT: "#8996a3",
+    OTHER: "#6b55a3"
+};
+
 let alerts = [];
 let view = "active";
 
@@ -255,6 +288,7 @@ const countyFilter = document.getElementById("countyFilter");
 const typeFilter = document.getElementById("typeFilter");
 const alertList = document.getElementById("alertList");
 const statusBadge = document.querySelector(".status");
+const mapNote = document.getElementById("mapNote");
 
 states.forEach(([code, name]) => {
     const option = document.createElement("option");
@@ -269,132 +303,127 @@ L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
 }).addTo(map);
 
+const shapeLayer = L.layerGroup().addTo(map);
 const markerLayer = L.layerGroup().addTo(map);
 
-function normalizeState(value) {
-    if (!value) return "";
+function asArray(value) {
+    if (value == null || value === "") return [];
+    if (Array.isArray(value)) return value;
+    if (typeof value === "string") {
+        const trimmed = value.trim();
+        if (!trimmed) return [];
+        try {
+            const parsed = JSON.parse(trimmed);
+            return Array.isArray(parsed) ? parsed : [parsed];
+        } catch (_) {
+            return [value];
+        }
+    }
+    return [value];
+}
 
-    const cleaned = String(value).trim().toUpperCase();
+function normalizeStateValues(row) {
+    const found = new Set();
 
-    const match = states.find(
-        ([code, name]) =>
+    // First use recognized state FIPS values supplied by the publisher.
+    String(row.state_code || "").split(/[,\s;]+/).forEach(code => {
+        const postal = stateFipsToPostal[code.trim().padStart(2, "0")];
+        if (postal) found.add(postal);
+    });
+
+    // Also accept state names or postal abbreviations in the state field.
+    String(row.state || "").split(/[;,]+/).forEach(part => {
+        const cleaned = part.trim().toUpperCase();
+        const match = states.find(([code, name]) =>
             code === cleaned || name.toUpperCase() === cleaned
-    );
+        );
+        if (match) found.add(match[0]);
+    });
 
-    return match ? match[0] : cleaned;
+    return [...found];
 }
 
 function normalizeType(value) {
     if (!value) return "OTHER";
-
     const cleaned = String(value).trim().toUpperCase();
-
-    if (["WEA", "EAS", "CEM", "RWT"].includes(cleaned)) {
-        return cleaned;
-    }
-
+    if (["WEA", "EAS", "CEM", "RWT"].includes(cleaned)) return cleaned;
     if (cleaned.includes("WIRELESS")) return "WEA";
     if (cleaned.includes("EMERGENCY ALERT SYSTEM")) return "EAS";
     if (cleaned.includes("CIVIL EMERGENCY")) return "CEM";
     if (cleaned.includes("REQUIRED WEEKLY TEST")) return "RWT";
-
     return "OTHER";
 }
 
 function formatDate(value) {
     if (!value) return "Issue time unavailable";
-
     const date = new Date(value);
-
     if (Number.isNaN(date.getTime())) return "Issue time unavailable";
-
     return date.toLocaleString([], {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit"
+        year: "numeric", month: "short", day: "numeric",
+        hour: "numeric", minute: "2-digit"
     });
 }
 
-function isActive(alert) {
-    const status = String(alert.status || "active").toLowerCase();
-
+function isActive(row) {
+    const status = String(row.status || "active").toLowerCase();
     if (status !== "active") return false;
-
-    if (alert.expires_at) {
-        const expiration = new Date(alert.expires_at);
-
-        if (!Number.isNaN(expiration.getTime()) &&
-            expiration.getTime() <= Date.now()) {
+    if (row.expires_at) {
+        const expiration = new Date(row.expires_at);
+        if (!Number.isNaN(expiration.getTime()) && expiration.getTime() <= Date.now()) {
             return false;
         }
     }
-
     return true;
 }
 
 function prepareAlert(row) {
+    const stateCodes = normalizeStateValues(row);
     return {
         ...row,
-        state: normalizeState(row.state_code || row.state),
+        stateCodes,
+        state: stateCodes.length === 1 ? stateCodes[0] : "",
         county: row.county || "",
         type: normalizeType(row.alert_type),
         event: row.headline || row.event || row.event_code || "Emergency Alert",
         active: isActive(row),
         time: formatDate(row.issued_at),
-        place: row.area_description ||
-            [row.county, row.state].filter(Boolean).join(", ")
+        place: row.area_description || [row.county, row.state].filter(Boolean).join(", ")
     };
 }
 
 function updateCounts() {
     document.getElementById("activeCount").textContent =
         alerts.filter(a => a.active).length;
-
     document.getElementById("archiveCount").textContent =
         alerts.filter(a => !a.active).length;
 }
 
 function updateCounties() {
     const selectedState = stateFilter.value;
+    const counties = [...new Set(alerts
+        .filter(a => !selectedState || a.stateCodes.includes(selectedState))
+        .map(a => a.county)
+        .filter(Boolean)
+    )].sort();
 
-    const counties = [
-        ...new Set(
-            alerts
-                .filter(a => !selectedState || a.state === selectedState)
-                .map(a => a.county)
-                .filter(Boolean)
-        )
-    ].sort();
-
-    countyFilter.innerHTML = '<option value="">All counties</option>';
-
+    const previous = countyFilter.value;
+    countyFilter.innerHTML = '<option value="">All counties / areas</option>';
     counties.forEach(county => {
         const option = document.createElement("option");
         option.value = county;
         option.textContent = county;
         countyFilter.appendChild(option);
     });
+    if (counties.includes(previous)) countyFilter.value = previous;
 }
 
 function filteredAlerts() {
     return alerts.filter(a => {
-        const stateOK =
-            !stateFilter.value || a.state === stateFilter.value;
-
-        const countyOK =
-            !countyFilter.value || a.county === countyFilter.value;
-
-        const typeOK =
-            !typeFilter.value ||
-            (typeFilter.value === "OTHER"
-                ? a.type === "OTHER"
-                : a.type === typeFilter.value);
-
-        const viewOK =
-            view === "active" ? a.active : !a.active;
-
+        const stateOK = !stateFilter.value || a.stateCodes.includes(stateFilter.value);
+        const countyOK = !countyFilter.value || a.county === countyFilter.value;
+        const typeOK = !typeFilter.value ||
+            (typeFilter.value === "OTHER" ? a.type === "OTHER" : a.type === typeFilter.value);
+        const viewOK = view === "active" ? a.active : !a.active;
         return stateOK && countyOK && typeOK && viewOK;
     });
 }
@@ -402,64 +431,181 @@ function filteredAlerts() {
 function addTextElement(parent, tag, text, className) {
     const element = document.createElement(tag);
     element.textContent = text;
-
     if (className) element.className = className;
-
     parent.appendChild(element);
     return element;
 }
 
+function addAlertPopup(layer, alert, latlng, color) {
+    const marker = L.circleMarker(latlng, {
+        radius: 7,
+        color: "#ffffff",
+        weight: 2,
+        fillColor: color,
+        fillOpacity: 0.95
+    });
+
+    const popup = document.createElement("div");
+    popup.className = "map-popup";
+    addTextElement(popup, "h3", alert.event);
+    addTextElement(popup, "p", alert.place || "Location description unavailable");
+    addTextElement(popup, "p", alert.type + " · " + (alert.active ? "Active" : "Expired / archived"), "popup-type");
+    addTextElement(popup, "p", "Issued: " + alert.time);
+    addTextElement(popup, "p", "Expires: " + formatDate(alert.expires_at));
+    marker.bindPopup(popup);
+    marker.addTo(layer);
+}
+
+function parseCapPoint(text) {
+    // CAP polygon and circle coordinates are expressed as "latitude,longitude".
+    if (typeof text !== "string") return null;
+    const parts = text.trim().split(",");
+    if (parts.length !== 2) return null;
+    const lat = Number(parts[0].trim());
+    const lng = Number(parts[1].trim());
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+    return [lat, lng];
+}
+
+function getAlertGeometry(alert) {
+    const polygons = [];
+    const circles = [];
+
+    asArray(alert.polygon).forEach(rawPolygon => {
+        if (typeof rawPolygon !== "string") return;
+        const points = rawPolygon.trim().split(/\s+/)
+            .map(parseCapPoint).filter(Boolean);
+        if (points.length >= 3) polygons.push(points);
+    });
+
+    asArray(alert.circle).forEach(rawCircle => {
+        if (typeof rawCircle !== "string") return;
+        const parts = rawCircle.trim().split(/\s+/);
+        if (parts.length !== 2) return;
+        const center = parseCapPoint(parts[0]);
+        const radiusMeters = Number(parts[1]);
+        if (center && Number.isFinite(radiusMeters) && radiusMeters > 0) {
+            circles.push({ center, radiusMeters });
+        }
+    });
+
+    return { polygons, circles };
+}
+
+function renderMap(results) {
+    shapeLayer.clearLayers();
+    markerLayer.clearLayers();
+
+    let mappedAlertCount = 0;
+    const allBounds = [];
+
+    results.forEach(alert => {
+        const color = typeColors[alert.type] || typeColors.OTHER;
+        const geometry = getAlertGeometry(alert);
+        let alertHasGeometry = false;
+
+        geometry.polygons.forEach(points => {
+            const polygon = L.polygon(points, {
+                color,
+                weight: 2,
+                opacity: 0.9,
+                fillColor: color,
+                fillOpacity: 0.18
+            }).addTo(shapeLayer);
+
+            const popup = document.createElement("div");
+            popup.className = "map-popup";
+            addTextElement(popup, "h3", alert.event);
+            addTextElement(popup, "p", alert.place || "Location description unavailable");
+            addTextElement(popup, "p", alert.type + " · " + (alert.active ? "Active" : "Expired / archived"), "popup-type");
+            addTextElement(popup, "p", "Issued: " + alert.time);
+            addTextElement(popup, "p", "Expires: " + formatDate(alert.expires_at));
+            polygon.bindPopup(popup);
+
+            const center = points.reduce((sum, point) => [sum[0] + point[0] / points.length, sum[1] + point[1] / points.length], [0, 0]);
+            addAlertPopup(markerLayer, alert, center, color);
+            allBounds.push(...points);
+            alertHasGeometry = true;
+        });
+
+        geometry.circles.forEach(circle => {
+            const shape = L.circle(circle.center, {
+                radius: circle.radiusMeters,
+                color,
+                weight: 2,
+                opacity: 0.9,
+                fillColor: color,
+                fillOpacity: 0.18
+            }).addTo(shapeLayer);
+
+            const popup = document.createElement("div");
+            popup.className = "map-popup";
+            addTextElement(popup, "h3", alert.event);
+            addTextElement(popup, "p", alert.place || "Location description unavailable");
+            addTextElement(popup, "p", alert.type + " · " + (alert.active ? "Active" : "Expired / archived"), "popup-type");
+            addTextElement(popup, "p", "Issued: " + alert.time);
+            addTextElement(popup, "p", "Expires: " + formatDate(alert.expires_at));
+            shape.bindPopup(popup);
+
+            addAlertPopup(markerLayer, alert, circle.center, color);
+            allBounds.push(circle.center);
+            alertHasGeometry = true;
+        });
+
+        if (alertHasGeometry) mappedAlertCount++;
+    });
+
+    if (allBounds.length) {
+        map.fitBounds(L.latLngBounds(allBounds).pad(0.12), { maxZoom: 9 });
+    } else {
+        map.setView([39.5, -98.35], 4);
+    }
+
+    const withoutGeometry = results.length - mappedAlertCount;
+    mapNote.textContent = results.length
+        ? mappedAlertCount + " of " + results.length + " displayed alert(s) have FEMA-provided polygon or circle geometry. " +
+          (withoutGeometry ? withoutGeometry + " alert(s) have no usable coordinates and are not placed on the map." : " All displayed alerts have mappable geometry.")
+        : "No alerts match the current filters and selected tab.";
+}
+
 function render() {
     const results = filteredAlerts();
-
     alertList.innerHTML = "";
-    markerLayer.clearLayers();
 
     if (!results.length) {
         addTextElement(
-            alertList,
-            "p",
-            alerts.length
-                ? "No alerts match these filters."
-                : "No alerts have been received from the database yet.",
+            alertList, "p",
+            alerts.length ? "No alerts match these filters." : "No alerts have been received from the database yet.",
             "empty"
         );
     }
 
     results.forEach(a => {
         const card = document.createElement("div");
-
-        card.className =
-            "alert " + a.type + (a.active ? "" : " expired");
+        card.className = "alert " + a.type + (a.active ? "" : " expired");
 
         const heading = document.createElement("h3");
         heading.textContent = a.event + " ";
-
         const tag = document.createElement("span");
         tag.className = "tag";
         tag.textContent = a.type;
-
         heading.appendChild(tag);
         card.appendChild(heading);
 
         addTextElement(
-            card,
-            "div",
-            a.place + " · " + a.time + " · " +
+            card, "div",
+            (a.place || "Location unavailable") + " · " + a.time + " · " +
             (a.active ? "Active" : "Expired / archived"),
             "meta"
         );
 
-        if (a.description) {
-            addTextElement(card, "p", a.description);
-        }
-
-        if (a.instruction) {
-            addTextElement(card, "p", "Instructions: " + a.instruction);
-        }
-
+        if (a.description) addTextElement(card, "p", a.description);
+        if (a.instruction) addTextElement(card, "p", "Instructions: " + a.instruction);
         alertList.appendChild(card);
     });
+
+    renderMap(results);
 }
 
 async function loadAlerts() {
@@ -482,10 +628,8 @@ async function loadAlerts() {
             "effective_at", "expires_at", "status"
         ].join(",");
 
-        const endpoint =
-            SUPABASE_URL +
-            "/rest/v1/alerts?select=" +
-            columns +
+        const endpoint = SUPABASE_URL +
+            "/rest/v1/alerts?select=" + columns +
             "&order=issued_at.desc&limit=1000";
 
         const response = await fetch(endpoint, {
@@ -499,35 +643,20 @@ async function loadAlerts() {
 
         if (!response.ok) {
             const errorText = await response.text();
-            throw new Error(
-                "Supabase returned " + response.status + ": " + errorText
-            );
+            throw new Error("Supabase returned " + response.status + ": " + errorText);
         }
 
         const rows = await response.json();
-
         alerts = rows.map(prepareAlert);
-
         updateCounts();
         updateCounties();
         render();
-
         statusBadge.textContent = "● DATABASE CONNECTED";
-
-        const mapNote = document.querySelector("#map").parentElement.querySelector(".meta");
-
-        if (mapNote) {
-            mapNote.textContent =
-                "Alert records are connected. Map locations will appear when geographic coordinates are available.";
-        }
-
     } catch (error) {
         console.error("Supabase connection error:", error);
-
         statusBadge.textContent = "DATABASE CONNECTION ERROR";
-
-        alertList.textContent =
-            "Unable to load alerts. Please check the database connection and try again.";
+        alertList.textContent = "Unable to load alerts. Please check the database connection and try again.";
+        mapNote.textContent = "The map could not load alert records from the database.";
     }
 }
 
@@ -535,35 +664,32 @@ stateFilter.addEventListener("change", () => {
     updateCounties();
     render();
 });
-
 countyFilter.addEventListener("change", render);
 typeFilter.addEventListener("change", render);
 
 document.getElementById("activeTab").addEventListener("click", () => {
     view = "active";
-
     document.getElementById("activeTab").classList.add("selected");
     document.getElementById("archiveTab").classList.remove("selected");
-
     render();
 });
 
 document.getElementById("archiveTab").addEventListener("click", () => {
     view = "archive";
-
     document.getElementById("archiveTab").classList.add("selected");
     document.getElementById("activeTab").classList.remove("selected");
-
     render();
 });
 
 document.getElementById("subscribeForm").addEventListener("submit", e => {
     e.preventDefault();
-
     alert("Email subscriptions will be activated in a future update. Thank you for your interest!");
 });
 
 loadAlerts();
+
+// Refresh the displayed records without triggering a site rebuild.
+setInterval(loadAlerts, 120000);
 </script>
 </body>
 </html>
