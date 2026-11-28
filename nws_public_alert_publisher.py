@@ -313,6 +313,14 @@ def reverse_geocode_coordinates(
         return None
 
 
+def is_generic_area_description(value: Any) -> bool:
+    """Identify placeholder area text that does not tell users where an alert is."""
+    normalized = re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
+    return normalized in {
+        "affectedarea", "unknown", "unspecified", "locationunavailable", "area"
+    }
+
+
 def derive_record(
     feature: dict[str, Any],
     session: requests.Session | None = None,
@@ -347,7 +355,8 @@ def derive_record(
     # coordinates but omit useful area/state text or geocodes. Preserve all
     # source-supplied geography; only use Census lookup to fill missing fields.
     coordinate_location = None
-    if session is not None and (not area_description or not state_names):
+    generic_area = is_generic_area_description(area_description)
+    if session is not None and (not area_description or not state_names or generic_area):
         representative = representative_alert_coordinate(geometry)
         if representative:
             coordinate_location = reverse_geocode_coordinates(
@@ -367,7 +376,7 @@ def derive_record(
                     county_codes.append(
                         coordinate_location["state_fips"] + coordinate_location["county_fips"]
                     )
-                if not area_description:
+                if not area_description or generic_area:
                     locality = []
                     if coordinate_location.get("city"):
                         locality.append(coordinate_location["city"])
