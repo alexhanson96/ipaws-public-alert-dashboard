@@ -35,4 +35,5 @@ jobs:
           FEMA_WEA_LOOKBACK_MINUTES: "25"
           REQUEST_TIMEOUT: "30"
           LOG_LEVEL: INFO
+          SUPABASE_WRITE_TEST_ENABLED: "true"
         run: python fema_public_alert_publisher.py
