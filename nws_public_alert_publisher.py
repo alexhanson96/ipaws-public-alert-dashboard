@@ -2,8 +2,8 @@
 """
 NWS public alert publisher for the IPAWS Alert Monitoring Service.
 
-Fetches the National Weather Service's seven-day alerts collection and
-publishes NWS alerts to the existing Supabase public.alerts table.
+Fetches NWS alerts issued during a configurable rolling lookback window
+and publishes them to the existing Supabase public.alerts table.
 
 This is intentionally separate from fema_public_alert_publisher.py.
 It does not contact GlobalEAS and does not send email.
@@ -17,10 +17,11 @@ Optional environment variables:
     LOG_LEVEL             (default: INFO)
     NWS_USER_AGENT        (default: IPAWS Alert Monitoring Service + website URL)
     NWS_MAX_PAGES         (default: 20; 500 alerts per page)
+    NWS_LOOKBACK_MINUTES  (default: 25)
 
-The NWS API's /alerts endpoint covers alerts issued over the previous
-seven days. The script does not delete old Supabase rows, so previously
-ingested alerts remain available in the site's historical archive.
+Each run requests alerts issued within the rolling lookback window.
+The script does not delete old Supabase rows, so previously ingested
+alerts remain available in the site's historical archive.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ import os
 import re
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlparse
 
@@ -326,19 +327,37 @@ def make_nws_session() -> requests.Session:
     return session
 
 
-def fetch_all_nws_alerts(session: requests.Session, timeout: int, max_pages: int) -> list[dict[str, Any]]:
-    """Fetch the seven-day NWS alert collection, following API pagination."""
+def fetch_all_nws_alerts(
+    session: requests.Session,
+    timeout: int,
+    max_pages: int,
+    lookback_minutes: int,
+) -> list[dict[str, Any]]:
+    """Fetch NWS alerts issued during the rolling lookback window."""
+    end_time = datetime.now(timezone.utc)
+    start_time = end_time - timedelta(minutes=lookback_minutes)
+
     url = NWS_ALERTS_URL
-    params: dict[str, Any] | None = {"limit": PAGE_SIZE}
+    params: dict[str, Any] | None = {
+        "start": start_time.isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "end": end_time.isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "limit": PAGE_SIZE,
+    }
     features: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
     seen_ids: set[str] = set()
 
+    logging.info(
+        "NWS issue-time window: %s through %s (%s-minute lookback)",
+        params["start"], params["end"], lookback_minutes,
+    )
+
     for page_number in range(1, max_pages + 1):
-        if url in seen_urls:
+        request_key = url + (str(params) if params else "")
+        if request_key in seen_urls:
             logging.warning("NWS pagination repeated a URL; stopping safely")
             break
-        seen_urls.add(url)
+        seen_urls.add(request_key)
 
         response = session.get(url, params=params, timeout=timeout)
         response.raise_for_status()
@@ -371,17 +390,22 @@ def fetch_all_nws_alerts(session: requests.Session, timeout: int, max_pages: int
         if next_url:
             parsed = urlparse(next_url)
             if parsed.scheme != "https" or parsed.netloc != NWS_API_HOST:
-                raise RuntimeError("NWS API returned an unexpected pagination URL; refusing to follow it")
+                raise RuntimeError(
+                    "NWS API returned an unexpected pagination URL; refusing to follow it"
+                )
             url = next_url
             params = None
         elif cursor:
             url = NWS_ALERTS_URL
-            params = {"limit": PAGE_SIZE, "cursor": cursor}
+            params = {
+                "start": start_time.isoformat(timespec="seconds").replace("+00:00", "Z"),
+                "end": end_time.isoformat(timespec="seconds").replace("+00:00", "Z"),
+                "limit": PAGE_SIZE,
+                "cursor": cursor,
+            }
         else:
             break
 
-        # NWS recommends conservative polling. A short pause between pages
-        # also avoids hammering the API during a large seven-day response.
         time.sleep(0.25)
     else:
         logging.warning(
@@ -502,15 +526,24 @@ def main() -> int:
         supabase_key = required_env("SUPABASE_SECRET_KEY")
         timeout = int(os.getenv("REQUEST_TIMEOUT", "30"))
         max_pages = int(os.getenv("NWS_MAX_PAGES", "20"))
-        if timeout < 1 or max_pages < 1:
-            raise ValueError("REQUEST_TIMEOUT and NWS_MAX_PAGES must be positive integers")
+        lookback_minutes = int(os.getenv("NWS_LOOKBACK_MINUTES", "25"))
+        if timeout < 1 or max_pages < 1 or lookback_minutes < 1:
+            raise ValueError(
+                "REQUEST_TIMEOUT, NWS_MAX_PAGES, and NWS_LOOKBACK_MINUTES "
+                "must be positive integers"
+            )
 
         session = make_nws_session()
 
         logging.info("Starting NWS public alert publisher")
-        logging.info("Source: %s (seven-day alert collection)", NWS_ALERTS_URL)
+        logging.info(
+            "Source: %s (rolling %s-minute issue-time window)",
+            NWS_ALERTS_URL, lookback_minutes,
+        )
 
-        features = fetch_all_nws_alerts(session, timeout, max_pages)
+        features = fetch_all_nws_alerts(
+            session, timeout, max_pages, lookback_minutes
+        )
         logging.info("Fetched %s unique NWS alert features", len(features))
 
         records: list[dict[str, Any]] = []
