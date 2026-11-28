@@ -431,11 +431,11 @@ def get_existing_sources(
     """Look up existing CAP IDs so an NWS copy never overwrites FEMA data."""
     existing: dict[str, str] = {}
     endpoint = f"{supabase_url.rstrip('/')}/rest/v1/{SUPABASE_TABLE}"
-headers = {
-    "apikey": supabase_key,
-    "Authorization": f"Bearer {supabase_key}",
-    "Accept": "application/json",
-}
+    headers = {
+        "apikey": supabase_key,
+        "Authorization": f"Bearer {supabase_key}",
+        "Accept": "application/json",
+    }
 
     for batch in chunks(identifiers, UPSERT_BATCH_SIZE):
         in_filter = "in.(" + ",".join(batch) + ")"
@@ -448,15 +448,7 @@ headers = {
             },
             timeout=timeout,
         )
-        if not response.ok:
-            logging.error(
-                "Supabase existing-source lookup failed (HTTP %s): %s",
-                response.status_code,
-                response.text[:2000],
-            )
-            logging.error("Supabase lookup endpoint: %s", endpoint)
-            response.raise_for_status()
-
+        response.raise_for_status()
         for row in response.json():
             identifier = row.get("cap_identifier")
             if identifier:
@@ -499,13 +491,13 @@ def upsert_records(
         )
 
     endpoint = f"{supabase_url.rstrip('/')}/rest/v1/{SUPABASE_TABLE}"
-headers = {
-    "apikey": supabase_key,
-    "Authorization": f"Bearer {supabase_key}",
-    "Accept": "application/json",
-    "Content-Type": "application/json",
-    "Prefer": "resolution=merge-duplicates,return=minimal",
-}
+    headers = {
+        "apikey": supabase_key,
+        "Authorization": f"Bearer {supabase_key}",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Prefer": "resolution=merge-duplicates,return=minimal",
+    }
 
     published = 0
     for batch in chunks(publishable, UPSERT_BATCH_SIZE):
