@@ -421,7 +421,9 @@ def derive_record(
 
     return {
         "cap_identifier": cap_identifier,
-        "sender": text_value(properties.get("sender")) or text_value(properties.get("senderName")),
+        # Prefer the human-readable originator name; sender is often a
+        # technical NWS mailbox address.
+        "sender": text_value(properties.get("senderName")) or text_value(properties.get("sender")),
         "source": "NWS",
         "event": text_value(properties.get("event")),
         "event_code": event_code,
