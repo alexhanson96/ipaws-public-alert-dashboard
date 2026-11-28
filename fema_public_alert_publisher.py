@@ -35,7 +35,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 from datetime import datetime, timedelta, timezone
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 
 # ---------------------------------------------------------------------
@@ -207,6 +207,97 @@ def geocode_state_county(item):
     return None, None
 
 
+def representative_alert_coordinate(polygons, circles):
+    """Return one representative (latitude, longitude) from CAP geometry."""
+    # A CAP circle explicitly provides its center; prefer it over polygon math.
+    for circle in circles or []:
+        match = re.match(
+            r"\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)",
+            str(circle),
+        )
+        if match:
+            lat, lon = float(match.group(1)), float(match.group(2))
+            if -90 <= lat <= 90 and -180 <= lon <= 180:
+                return lat, lon
+
+    # For polygon-only alerts, average the vertices as a broad locality hint.
+    # This is not presented as the alert's precise affected-area center.
+    for polygon in polygons or []:
+        points = []
+        for pair in str(polygon).split():
+            match = re.fullmatch(
+                r"(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)", pair
+            )
+            if not match:
+                continue
+            lat, lon = float(match.group(1)), float(match.group(2))
+            if -90 <= lat <= 90 and -180 <= lon <= 180:
+                points.append((lat, lon))
+        if points:
+            return (
+                sum(point[0] for point in points) / len(points),
+                sum(point[1] for point in points) / len(points),
+            )
+    return None
+
+
+def reverse_geocode_coordinates(latitude, longitude):
+    """Look up broad US geography for coordinates using the Census API."""
+    params = urlencode({
+        "x": f"{longitude:.6f}",
+        "y": f"{latitude:.6f}",
+        "benchmark": "Public_AR_Current",
+        "vintage": "Current_Current",
+        "format": "json",
+    })
+    url = (
+        "https://geocoding.geo.census.gov/geocoder/geographies/coordinates?"
+        + params
+    )
+    request = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=min(REQUEST_TIMEOUT, 12)) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        geographies = (
+            payload.get("result", {})
+            .get("geographies", {})
+        )
+        states = geographies.get("States", [])
+        counties = geographies.get("Counties", [])
+        places = (
+            geographies.get("Incorporated Places", [])
+            or geographies.get("Census Designated Places", [])
+        )
+        state = states[0] if states else {}
+        county = counties[0] if counties else {}
+        place = places[0] if places else {}
+        return {
+            "state": str(state.get("NAME", "")).strip(),
+            "state_fips": str(state.get("STATE", "")).zfill(2),
+            "county": str(county.get("NAME", "")).strip(),
+            "county_fips": (
+                str(county.get("COUNTY", "")).zfill(3)
+                if county.get("COUNTY") else ""
+            ),
+            "city": str(place.get("NAME", "")).strip(),
+            "latitude": latitude,
+            "longitude": longitude,
+            "source": "US Census Bureau geographies lookup",
+        }
+    except Exception as exc:
+        log.warning(
+            "Could not reverse-geocode alert coordinates %.5f, %.5f: %s",
+            latitude, longitude, exc,
+        )
+        return None
+
+
 def choose_info(root):
     infos = children(root, "info")
     if not infos:
@@ -335,6 +426,44 @@ def parse_cap(xml_bytes, feed_name):
     # geography; retain them all rather than guessing a county name.
     county_value = "; ".join(area_descriptions)
 
+    # Some WEA alerts provide only a circle/polygon and no readable location
+    # or geocodes. In that case, use the geometry to look up broad geography.
+    # Existing FEMA-provided state/county information always takes priority.
+    coordinate_location = None
+    if not state_value or not county_value:
+        representative = representative_alert_coordinate(polygons, circles)
+        if representative:
+            coordinate_location = reverse_geocode_coordinates(*representative)
+            if coordinate_location:
+                if not state_value and coordinate_location["state"]:
+                    state_value = coordinate_location["state"]
+                if not state_code_value and coordinate_location["state_fips"] in US_STATE_FIPS:
+                    state_code_value = coordinate_location["state_fips"]
+                    if not state_value:
+                        state_value = US_STATE_FIPS[state_code_value]
+                    if state_code_value not in state_codes:
+                        state_codes.append(state_code_value)
+                if not county_value and coordinate_location["county"]:
+                    county_value = coordinate_location["county"]
+                if not county_code_value and coordinate_location["state_fips"] in US_STATE_FIPS and coordinate_location["county_fips"].isdigit():
+                    county_code_value = coordinate_location["state_fips"] + coordinate_location["county_fips"]
+                    pair = (coordinate_location["state_fips"], coordinate_location["county_fips"])
+                    if pair not in county_codes:
+                        county_codes.append(pair)
+                if not area_descriptions:
+                    locality_parts = []
+                    if coordinate_location["city"]:
+                        locality_parts.append(coordinate_location["city"])
+                    if coordinate_location["county"]:
+                        locality_parts.append(coordinate_location["county"])
+                    if coordinate_location["state"]:
+                        locality_parts.append(coordinate_location["state"])
+                    if locality_parts:
+                        area_descriptions.append(
+                            "Near " + ", ".join(locality_parts)
+                            + " (location estimated from alert coordinates)"
+                        )
+
     if event_code == "RWT":
         alert_type = "RWT"
     elif event_code == "CEM":
@@ -381,6 +510,7 @@ def parse_cap(xml_bytes, feed_name):
                 for state_code, county_code in county_codes
             ],
             "areas": areas_json,
+            "coordinate_location": coordinate_location,
         },
         "polygon": polygons,
         "circle": circles,
