@@ -447,7 +447,15 @@ def get_existing_sources(
             },
             timeout=timeout,
         )
-        response.raise_for_status()
+        if not response.ok:
+            logging.error(
+                "Supabase existing-source lookup failed (HTTP %s): %s",
+                response.status_code,
+                response.text[:2000],
+            )
+            logging.error("Supabase lookup endpoint: %s", endpoint)
+            response.raise_for_status()
+
         for row in response.json():
             identifier = row.get("cap_identifier")
             if identifier:
