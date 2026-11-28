@@ -497,7 +497,14 @@ def parse_cap(xml_bytes, feed_name):
         alert_type = "OTHER"
 
     expires_dt = parse_dt(expires)
-    msg_type = first_text(root, "msgType").lower()
+    msg_type = first_text(root, "msgType").strip().lower() or "alert"
+    reference_text = first_text(root, "references").strip()
+    referenced_ids = []
+    # CAP references are whitespace-separated sender,identifier,sent tuples.
+    for reference in reference_text.split():
+        parts = reference.split(",", 2)
+        if len(parts) >= 2 and parts[1].strip():
+            referenced_ids.append(parts[1].strip())
     if msg_type == "cancel":
         record_status = "cancelled"
     elif expires_dt and expires_dt <= datetime.now(timezone.utc):
@@ -507,7 +514,10 @@ def parse_cap(xml_bytes, feed_name):
 
     return {
         "cap_identifier": identifier,
-        "sender": first_text(root, "sender"),
+        # The human-readable originator is in CAP info/senderName. The
+        # top-level alert/sender is typically a technical email address.
+        "sender": (first_text(info, "senderName") if info is not None else "")
+                  or first_text(root, "sender"),
         "source": f"FEMA {feed_name}",
         "event": event,
         "event_code": event_code,
@@ -533,6 +543,8 @@ def parse_cap(xml_bytes, feed_name):
             "areas": areas_json,
             "coordinate_location": coordinate_location,
             "blockchannel": block_channels,
+            "message_type": msg_type,
+            "references": list(dict.fromkeys(referenced_ids)),
         },
         "polygon": polygons,
         "circle": circles,
@@ -696,6 +708,54 @@ def supabase_upsert(records):
     return total
 
 
+def reconcile_referenced_alerts(records):
+    """Archive earlier CAP messages explicitly superseded or cancelled by new messages."""
+    endpoint = f"{SUPABASE_URL}/rest/v1/{SUPABASE_TABLE}"
+    headers = {
+        "apikey": SUPABASE_SECRET_KEY,
+        "Authorization": f"Bearer {SUPABASE_SECRET_KEY}",
+        "Content-Type": "application/json",
+        "Prefer": "return=minimal",
+        "User-Agent": USER_AGENT,
+    }
+    now_iso = datetime.now(timezone.utc).isoformat()
+    changes = {}
+    for record in records:
+        geocode = record.get("geocode") or {}
+        message_type = str(geocode.get("message_type") or "").lower()
+        if message_type not in {"cancel", "update"}:
+            continue
+        new_status = "cancelled" if message_type == "cancel" else "updated"
+        for identifier in geocode.get("references") or []:
+            identifier = str(identifier).strip()
+            if identifier and identifier != record.get("cap_identifier"):
+                changes[identifier] = new_status
+
+    changed = 0
+    for identifier, new_status in changes.items():
+        query = urlencode({"cap_identifier": f"eq.{identifier}", "status": "eq.active"})
+        request = urllib.request.Request(
+            f"{endpoint}?{query}",
+            data=json.dumps({"status": new_status, "updated_at": now_iso}).encode("utf-8"),
+            headers=headers,
+            method="PATCH",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+                if response.status not in (200, 204):
+                    raise RuntimeError(f"Supabase returned HTTP {response.status}")
+            changed += 1
+            log.info("Marked referenced CAP alert %s as %s.", identifier, new_status)
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise RuntimeError(
+                f"Could not reconcile referenced CAP alert {identifier} "
+                f"(HTTP {exc.code}): {detail}"
+            ) from exc
+    log.info("CAP reference reconciliation complete: %d referenced alert(s) updated.", changed)
+    return changed
+
+
 def run_supabase_write_test():
     """Upsert two unmistakable synthetic rows, then upsert them again.
 
@@ -800,13 +860,15 @@ def main():
 
     records = fetch_all_fema_alerts()
     published = supabase_upsert(records)
+    reconciled = reconcile_referenced_alerts(records)
 
     if SUPABASE_WRITE_TEST_ENABLED:
         run_supabase_write_test()
 
     log.info(
-        "Publisher run complete: %d unique FEMA alert(s) upserted.",
-        published,
+        "Publisher run complete: %d unique FEMA alert(s) upserted; "
+        "%d earlier alert(s) cancelled or superseded.",
+        published, reconciled,
     )
 
 
