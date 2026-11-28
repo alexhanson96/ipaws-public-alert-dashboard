@@ -1,0 +1,38 @@
+
+name: FEMA Public Alert Publisher
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fema-public-alert-publisher
+  cancel-in-progress: false
+
+jobs:
+  publish-alerts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Run FEMA public alert publisher
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          FEMA_EAS_ENABLED: "true"
+          FEMA_EAS_LOOKBACK_MINUTES: "25"
+          FEMA_WEA_ENABLED: "true"
+          FEMA_WEA_LOOKBACK_MINUTES: "25"
+          REQUEST_TIMEOUT: "30"
+          LOG_LEVEL: INFO
+        run: python fema_public_alert_publisher.py
