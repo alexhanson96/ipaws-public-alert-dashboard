@@ -236,19 +236,57 @@ async function drawFallbackBoundary(alert,color){
   return{kind:"none",count:0};
 }
 async function renderMap(results){
-  shapeLayer.clearLayers();markerLayer.clearLayers();boundaryLayer.clearLayers();let exactCount=0,countyCount=0,stateCount=0,unmappedCount=0;const bounds=[];const fallbackTasks=[];
+  shapeLayer.clearLayers();
+  markerLayer.clearLayers();
+  boundaryLayer.clearLayers();
+
+  let exactCount=0,countyCount=0,stateCount=0,unmappedCount=0;
+  const fallbackTasks=[];
+
   results.forEach(alert=>{
-    const color=typeColors[alert.type]||typeColors.OTHER;const geometry=getAlertGeometry(alert);let hasExact=false;
-    geometry.polygons.forEach(points=>{const layer=L.polygon(points,{color,weight:2,opacity:.9,fillColor:color,fillOpacity:.18}).addTo(shapeLayer);layer.bindPopup(popupFor(alert));const center=points.reduce((s,p)=>[s[0]+p[0]/points.length,s[1]+p[1]/points.length],[0,0]);addAlertPopup(markerLayer,alert,center,color);bounds.push(...points);hasExact=true;});
-    geometry.circles.forEach(circle=>{const layer=L.circle(circle.center,{radius:circle.radiusMeters,color,weight:2,opacity:.9,fillColor:color,fillOpacity:.18}).addTo(shapeLayer);layer.bindPopup(popupFor(alert));addAlertPopup(markerLayer,alert,circle.center,color);bounds.push(circle.center);hasExact=true;});
-    if(hasExact)exactCount++;else fallbackTasks.push(drawFallbackBoundary(alert,color).then(result=>{if(result.kind==="county")countyCount++;else if(result.kind==="state")stateCount++;else unmappedCount++;}));
+    const color=typeColors[alert.type]||typeColors.OTHER;
+    const geometry=getAlertGeometry(alert);
+    let hasExact=false;
+
+    geometry.polygons.forEach(points=>{
+      const layer=L.polygon(points,{color,weight:2,opacity:.9,fillColor:color,fillOpacity:.18}).addTo(shapeLayer);
+      layer.bindPopup(popupFor(alert));
+      const center=points.reduce((s,p)=>[s[0]+p[0]/points.length,s[1]+p[1]/points.length],[0,0]);
+      addAlertPopup(markerLayer,alert,center,color);
+      hasExact=true;
+    });
+
+    geometry.circles.forEach(circle=>{
+      const layer=L.circle(circle.center,{radius:circle.radiusMeters,color,weight:2,opacity:.9,fillColor:color,fillOpacity:.18}).addTo(shapeLayer);
+      layer.bindPopup(popupFor(alert));
+      addAlertPopup(markerLayer,alert,circle.center,color);
+      hasExact=true;
+    });
+
+    if(hasExact) exactCount++;
+    else fallbackTasks.push(
+      drawFallbackBoundary(alert,color).then(result=>{
+        if(result.kind==="county") countyCount++;
+        else if(result.kind==="state") stateCount++;
+        else unmappedCount++;
+      })
+    );
   });
+
   await Promise.all(fallbackTasks);
-  // Fit to all visible geometries, including county/state fallback boundaries.
-  [shapeLayer,boundaryLayer].forEach(layer=>layer.eachLayer(item=>{if(item.getBounds){const b=item.getBounds();if(b.isValid())bounds.push(b.getSouthWest(),b.getNorthEast());}else if(item.getLatLng)bounds.push(item.getLatLng());}));
-  if(bounds.length)map.fitBounds(L.latLngBounds(bounds).pad(.12),{maxZoom:9});else map.setView([39.5,-98.35],4);
-  const parts=[];if(exactCount)parts.push(exactCount+" alert(s) with alert-provided polygon/circle geometry");if(countyCount)parts.push(countyCount+" alert(s) shown with county boundary outlines");if(stateCount)parts.push(stateCount+" alert(s) shown with state boundary outlines");if(unmappedCount)parts.push(unmappedCount+" alert(s) could not be mapped from the available location data");
-  mapNote.textContent=results.length?parts.join("; ")+". Dashed outlines identify the county or state mentioned by an alert; they do not represent the alert's precise footprint.":"No alerts match the current filters and selected tab.";
+
+  // Keep the initial nationwide view and preserve any pan/zoom chosen by the visitor.
+  // Alert refreshes and filter changes update overlays only; they never move the map.
+
+  const parts=[];
+  if(exactCount)parts.push(exactCount+" alert(s) with alert-provided polygon/circle geometry");
+  if(countyCount)parts.push(countyCount+" alert(s) shown with county boundary outlines");
+  if(stateCount)parts.push(stateCount+" alert(s) shown with state boundary outlines");
+  if(unmappedCount)parts.push(unmappedCount+" alert(s) could not be mapped from the available location data");
+
+  mapNote.textContent=results.length
+    ?parts.join("; ")+". Dashed outlines identify the county or state mentioned by an alert; they do not represent the alert's precise footprint."
+    :"No alerts match the current filters and selected tab.";
 }
 function render(){
   updateTypeFilters();const results=filteredAlerts();renderMapLegend(results);alertList.innerHTML="";
