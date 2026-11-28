@@ -225,7 +225,98 @@ def geojson_to_cap_polygons(geometry: Any) -> list[str]:
     return converted
 
 
-def derive_record(feature: dict[str, Any]) -> dict[str, Any] | None:
+
+def representative_alert_coordinate(geometry: Any) -> tuple[float, float] | None:
+    """Return a broad representative (latitude, longitude) from NWS geometry."""
+    if not isinstance(geometry, dict):
+        return None
+    geometry_type = geometry.get("type")
+    coordinates = geometry.get("coordinates")
+    points: list[tuple[float, float]] = []
+
+    def add_pair(pair: Any) -> None:
+        if isinstance(pair, (list, tuple)) and len(pair) >= 2:
+            try:
+                lon, lat = float(pair[0]), float(pair[1])
+                if -90 <= lat <= 90 and -180 <= lon <= 180:
+                    points.append((lat, lon))
+            except (TypeError, ValueError):
+                pass
+
+    if geometry_type == "Point":
+        add_pair(coordinates)
+    elif geometry_type == "Polygon" and isinstance(coordinates, list):
+        if coordinates and isinstance(coordinates[0], list):
+            for pair in coordinates[0]:
+                add_pair(pair)
+    elif geometry_type == "MultiPolygon" and isinstance(coordinates, list):
+        for polygon in coordinates:
+            if polygon and isinstance(polygon[0], list):
+                for pair in polygon[0]:
+                    add_pair(pair)
+
+    if not points:
+        return None
+    return (
+        sum(point[0] for point in points) / len(points),
+        sum(point[1] for point in points) / len(points),
+    )
+
+
+def reverse_geocode_coordinates(
+    session: requests.Session, latitude: float, longitude: float, timeout: int
+) -> dict[str, str] | None:
+    """Use the Census Bureau to resolve broad city/county/state context."""
+    endpoint = "https://geocoding.geo.census.gov/geocoder/geographies/coordinates"
+    params = {
+        "x": f"{longitude:.6f}",
+        "y": f"{latitude:.6f}",
+        "benchmark": "Public_AR_Current",
+        "vintage": "Current_Current",
+        "format": "json",
+    }
+    try:
+        response = session.get(
+            endpoint, params=params, timeout=min(timeout, 12),
+            headers={"Accept": "application/json"},
+        )
+        response.raise_for_status()
+        payload = response.json()
+        geographies = payload.get("result", {}).get("geographies", {})
+        state_rows = geographies.get("States", [])
+        county_rows = geographies.get("Counties", [])
+        place_rows = (
+            geographies.get("Incorporated Places", [])
+            or geographies.get("Census Designated Places", [])
+        )
+        state = state_rows[0] if state_rows else {}
+        county = county_rows[0] if county_rows else {}
+        place = place_rows[0] if place_rows else {}
+        state_fips = str(state.get("STATE", "")).zfill(2) if state.get("STATE") else ""
+        county_fips = str(county.get("COUNTY", "")).zfill(3) if county.get("COUNTY") else ""
+        return {
+            "state": str(state.get("NAME", "")).strip(),
+            "state_fips": state_fips,
+            "county": str(county.get("NAME", "")).strip(),
+            "county_fips": county_fips,
+            "city": str(place.get("NAME", "")).strip(),
+            "latitude": f"{latitude:.6f}",
+            "longitude": f"{longitude:.6f}",
+            "source": "US Census Bureau geographies lookup",
+        }
+    except Exception as exc:
+        logging.warning(
+            "Could not reverse-geocode NWS alert coordinates %.5f, %.5f: %s",
+            latitude, longitude, exc,
+        )
+        return None
+
+
+def derive_record(
+    feature: dict[str, Any],
+    session: requests.Session | None = None,
+    timeout: int = 30,
+) -> dict[str, Any] | None:
     properties = feature.get("properties") or {}
     if not isinstance(properties, dict):
         return None
@@ -248,7 +339,46 @@ def derive_record(feature: dict[str, Any]) -> dict[str, Any] | None:
     state_names = [STATE_NAMES[state] for state in states if state in STATE_NAMES]
 
     area_description = text_value(properties.get("areaDesc"))
-    polygon_strings = geojson_to_cap_polygons(feature.get("geometry"))
+    geometry = feature.get("geometry")
+    polygon_strings = geojson_to_cap_polygons(geometry)
+
+    # Some alerts (including location-specific emergency messages) provide
+    # coordinates but omit useful area/state text or geocodes. Preserve all
+    # source-supplied geography; only use Census lookup to fill missing fields.
+    coordinate_location = None
+    if session is not None and (not area_description or not state_names):
+        representative = representative_alert_coordinate(geometry)
+        if representative:
+            coordinate_location = reverse_geocode_coordinates(
+                session, representative[0], representative[1], timeout
+            )
+            if coordinate_location:
+                if not states and coordinate_location.get("state_fips"):
+                    state_abbr = next(
+                        (abbr for abbr, fips in STATE_FIPS.items()
+                         if fips == coordinate_location["state_fips"]),
+                        None,
+                    )
+                    if state_abbr:
+                        states.append(state_abbr)
+                        state_names.append(STATE_NAMES[state_abbr])
+                if not county_codes and coordinate_location.get("state_fips") and coordinate_location.get("county_fips"):
+                    county_codes.append(
+                        coordinate_location["state_fips"] + coordinate_location["county_fips"]
+                    )
+                if not area_description:
+                    locality = []
+                    if coordinate_location.get("city"):
+                        locality.append(coordinate_location["city"])
+                    if coordinate_location.get("county"):
+                        locality.append(coordinate_location["county"])
+                    if coordinate_location.get("state"):
+                        locality.append(coordinate_location["state"])
+                    if locality:
+                        area_description = (
+                            "Near " + ", ".join(locality)
+                            + " (location estimated from alert coordinates)"
+                        )
 
     sent = parse_datetime(properties.get("sent"))
     effective = parse_datetime(properties.get("effective")) or parse_datetime(properties.get("onset"))
@@ -302,6 +432,7 @@ def derive_record(feature: dict[str, Any]) -> dict[str, Any] | None:
             "states": states,
             "counties": county_codes,
             "areas": [area_description] if area_description else [],
+            "coordinate_location": coordinate_location,
         },
         "polygon": polygon_strings or None,
         "circle": None,
@@ -551,7 +682,7 @@ def main() -> int:
         records: list[dict[str, Any]] = []
         skipped = 0
         for feature in features:
-            record = derive_record(feature)
+            record = derive_record(feature, session=session, timeout=timeout)
             if record:
                 records.append(record)
             else:
