@@ -290,21 +290,49 @@ function countyFipsFromRow(row){
   (Array.isArray(items)?items:[items]).forEach(item=>{if(item&&typeof item==="object"&&/same|fips/i.test(String(item.valueName||"")))add(item.value);});
   return [...codes];
 }
+function capWalk(node, visit){
+  if(Array.isArray(node)){node.forEach(item=>capWalk(item,visit));return;}
+  if(!node||typeof node!=="object")return;
+  Object.entries(node).forEach(([key,value])=>{visit(key,value,node);capWalk(value,visit);});
+}
+function capScalar(value){
+  if(typeof value==="string"||typeof value==="number")return String(value).trim();
+  if(Array.isArray(value))return value.map(capScalar).filter(Boolean).join(", ");
+  if(value&&typeof value==="object")return capScalar(value["#text"]??value.value??"");
+  return "";
+}
 function capBlockChannels(row){
-  const saved=row.geocode?.blockchannel||row.geocode?.blockChannel;
-  if(saved){const values=Array.isArray(saved)?saved:[saved];return [...new Set(values.map(v=>String(v).trim()).filter(Boolean))];}
-  const root=row.raw_cap||{};let infos=root.info||[];if(!Array.isArray(infos))infos=[infos];const found=[];
-  infos.forEach(info=>{let params=info?.parameter||[];if(!Array.isArray(params))params=[params];params.forEach(param=>{const name=String(param?.valuename||param?.valueName||"").trim().toUpperCase();const value=param?.value;if(name==="BLOCKCHANNEL"&&value){(Array.isArray(value)?value:[value]).forEach(v=>found.push(String(v).trim()));}});});
-  return [...new Set(found.filter(Boolean))];
+  const found=[];
+  const add=value=>{
+    const values=Array.isArray(value)?value:[value];
+    values.forEach(item=>{
+      const channel=capScalar(item).toUpperCase();
+      if(channel)found.push(channel);
+    });
+  };
+  const saved=row.geocode?.blockchannel??row.geocode?.blockChannel;
+  if(saved)add(saved);
+  // FEMA CAP XML commonly represents this as a parameter/valueName pair.
+  // NWS JSON exposes the same CAP parameter as properties.parameters.BLOCKCHANNEL.
+  capWalk(row.raw_cap||{},(key,value,node)=>{
+    const normalized=String(key).toLowerCase();
+    if(normalized==="blockchannel")add(value);
+    if(normalized==="valuename"&&String(capScalar(value)).toUpperCase()==="BLOCKCHANNEL"){
+      add(node.value??node["#text"]??"");
+    }
+  });
+  return [...new Set(found)];
 }
 function capInfoSenderName(row){
-  const root=row.raw_cap||{};let infos=root.info||[];if(!Array.isArray(infos))infos=[infos];
-  for(const info of infos){
-    const value=info?.sendername??info?.senderName??info?.sender_name;
-    const text=typeof value==="string"?value:(value&&typeof value==="object"?(value["#text"]||""):"");
-    if(String(text).trim())return String(text).trim();
-  }
-  return "";
+  const found=[];
+  capWalk(row.raw_cap||{},(key,value)=>{
+    if(String(key).toLowerCase()==="sendername"){
+      const name=capScalar(value);if(name)found.push(name);
+    }
+  });
+  // Prefer the first human-readable CAP senderName, whether the record is
+  // FEMA XML (info/senderName) or an NWS feature (properties.senderName).
+  return found.find(name=>!/@/.test(name))||found[0]||"";
 }
 function prepareAlert(row) {
   const stateCodes=normalizeStateValues(row);
