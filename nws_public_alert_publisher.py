@@ -2,8 +2,8 @@
 """
 NWS public alert publisher for the IPAWS Alert Monitoring Service.
 
-Fetches NWS alerts issued during a configurable rolling lookback window
-and publishes them to the existing Supabase public.alerts table.
+Fetches the National Weather Service's seven-day alerts collection and
+publishes NWS alerts to the existing Supabase public.alerts table.
 
 This is intentionally separate from fema_public_alert_publisher.py.
 It does not contact GlobalEAS and does not send email.
@@ -17,12 +17,10 @@ Optional environment variables:
     LOG_LEVEL             (default: INFO)
     NWS_USER_AGENT        (default: IPAWS Alert Monitoring Service + website URL)
     NWS_MAX_PAGES         (default: 20; 500 alerts per page)
-    NWS_LOOKBACK_MINUTES  (default: 25)
-    NWS_RETENTION_DAYS    (default: 14)
 
-Each run requests alerts issued within the rolling lookback window.
-Inactive NWS-only rows older than the retention window are deleted from
-Supabase; FEMA-originated rows and active NWS alerts are preserved.
+The NWS API's /alerts endpoint covers alerts issued over the previous
+seven days. The script does not delete old Supabase rows, so previously
+ingested alerts remain available in the site's historical archive.
 """
 
 from __future__ import annotations
@@ -33,7 +31,7 @@ import os
 import re
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
 
@@ -226,106 +224,7 @@ def geojson_to_cap_polygons(geometry: Any) -> list[str]:
     return converted
 
 
-
-def representative_alert_coordinate(geometry: Any) -> tuple[float, float] | None:
-    """Return a broad representative (latitude, longitude) from NWS geometry."""
-    if not isinstance(geometry, dict):
-        return None
-    geometry_type = geometry.get("type")
-    coordinates = geometry.get("coordinates")
-    points: list[tuple[float, float]] = []
-
-    def add_pair(pair: Any) -> None:
-        if isinstance(pair, (list, tuple)) and len(pair) >= 2:
-            try:
-                lon, lat = float(pair[0]), float(pair[1])
-                if -90 <= lat <= 90 and -180 <= lon <= 180:
-                    points.append((lat, lon))
-            except (TypeError, ValueError):
-                pass
-
-    if geometry_type == "Point":
-        add_pair(coordinates)
-    elif geometry_type == "Polygon" and isinstance(coordinates, list):
-        if coordinates and isinstance(coordinates[0], list):
-            for pair in coordinates[0]:
-                add_pair(pair)
-    elif geometry_type == "MultiPolygon" and isinstance(coordinates, list):
-        for polygon in coordinates:
-            if polygon and isinstance(polygon[0], list):
-                for pair in polygon[0]:
-                    add_pair(pair)
-
-    if not points:
-        return None
-    return (
-        sum(point[0] for point in points) / len(points),
-        sum(point[1] for point in points) / len(points),
-    )
-
-
-def reverse_geocode_coordinates(
-    session: requests.Session, latitude: float, longitude: float, timeout: int
-) -> dict[str, str] | None:
-    """Use the Census Bureau to resolve broad city/county/state context."""
-    endpoint = "https://geocoding.geo.census.gov/geocoder/geographies/coordinates"
-    params = {
-        "x": f"{longitude:.6f}",
-        "y": f"{latitude:.6f}",
-        "benchmark": "Public_AR_Current",
-        "vintage": "Current_Current",
-        "format": "json",
-    }
-    try:
-        response = session.get(
-            endpoint, params=params, timeout=min(timeout, 12),
-            headers={"Accept": "application/json"},
-        )
-        response.raise_for_status()
-        payload = response.json()
-        geographies = payload.get("result", {}).get("geographies", {})
-        state_rows = geographies.get("States", [])
-        county_rows = geographies.get("Counties", [])
-        place_rows = (
-            geographies.get("Incorporated Places", [])
-            or geographies.get("Census Designated Places", [])
-        )
-        state = state_rows[0] if state_rows else {}
-        county = county_rows[0] if county_rows else {}
-        place = place_rows[0] if place_rows else {}
-        state_fips = str(state.get("STATE", "")).zfill(2) if state.get("STATE") else ""
-        county_fips = str(county.get("COUNTY", "")).zfill(3) if county.get("COUNTY") else ""
-        return {
-            "state": str(state.get("NAME", "")).strip(),
-            "state_fips": state_fips,
-            "county": str(county.get("NAME", "")).strip(),
-            "county_fips": county_fips,
-            "city": str(place.get("NAME", "")).strip(),
-            "latitude": f"{latitude:.6f}",
-            "longitude": f"{longitude:.6f}",
-            "source": "US Census Bureau geographies lookup",
-        }
-    except Exception as exc:
-        logging.warning(
-            "Could not reverse-geocode NWS alert coordinates %.5f, %.5f: %s",
-            latitude, longitude, exc,
-        )
-        return None
-
-
-def is_generic_area_description(value: Any) -> bool:
-    """Identify placeholder area text that does not tell users where an alert is."""
-    normalized = re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
-    return normalized in {
-        "affectedarea", "unknown", "unspecified", "locationunavailable", "area"
-    }
-
-
-def derive_record(
-    feature: dict[str, Any],
-    session: requests.Session | None = None,
-    timeout: int = 30,
-) -> dict[str, Any] | None:
+def derive_record(feature: dict[str, Any]) -> dict[str, Any] | None:
     properties = feature.get("properties") or {}
     if not isinstance(properties, dict):
         return None
@@ -348,47 +247,7 @@ def derive_record(
     state_names = [STATE_NAMES[state] for state in states if state in STATE_NAMES]
 
     area_description = text_value(properties.get("areaDesc"))
-    geometry = feature.get("geometry")
-    polygon_strings = geojson_to_cap_polygons(geometry)
-
-    # Some alerts (including location-specific emergency messages) provide
-    # coordinates but omit useful area/state text or geocodes. Preserve all
-    # source-supplied geography; only use Census lookup to fill missing fields.
-    coordinate_location = None
-    generic_area = is_generic_area_description(area_description)
-    if session is not None and (not area_description or not state_names or generic_area):
-        representative = representative_alert_coordinate(geometry)
-        if representative:
-            coordinate_location = reverse_geocode_coordinates(
-                session, representative[0], representative[1], timeout
-            )
-            if coordinate_location:
-                if not states and coordinate_location.get("state_fips"):
-                    state_abbr = next(
-                        (abbr for abbr, fips in STATE_FIPS.items()
-                         if fips == coordinate_location["state_fips"]),
-                        None,
-                    )
-                    if state_abbr:
-                        states.append(state_abbr)
-                        state_names.append(STATE_NAMES[state_abbr])
-                if not county_codes and coordinate_location.get("state_fips") and coordinate_location.get("county_fips"):
-                    county_codes.append(
-                        coordinate_location["state_fips"] + coordinate_location["county_fips"]
-                    )
-                if not area_description or generic_area:
-                    locality = []
-                    if coordinate_location.get("city"):
-                        locality.append(coordinate_location["city"])
-                    if coordinate_location.get("county"):
-                        locality.append(coordinate_location["county"])
-                    if coordinate_location.get("state"):
-                        locality.append(coordinate_location["state"])
-                    if locality:
-                        area_description = (
-                            "Near " + ", ".join(locality)
-                            + " (location estimated from alert coordinates)"
-                        )
+    polygon_strings = geojson_to_cap_polygons(feature.get("geometry"))
 
     sent = parse_datetime(properties.get("sent"))
     effective = parse_datetime(properties.get("effective")) or parse_datetime(properties.get("onset"))
@@ -421,9 +280,7 @@ def derive_record(
 
     return {
         "cap_identifier": cap_identifier,
-        # Prefer the human-readable originator name; sender is often a
-        # technical NWS mailbox address.
-        "sender": text_value(properties.get("senderName")) or text_value(properties.get("sender")),
+        "sender": text_value(properties.get("sender")) or text_value(properties.get("senderName")),
         "source": "NWS",
         "event": text_value(properties.get("event")),
         "event_code": event_code,
@@ -444,14 +301,6 @@ def derive_record(
             "states": states,
             "counties": county_codes,
             "areas": [area_description] if area_description else [],
-            "coordinate_location": coordinate_location,
-            "message_type": message_type,
-            "references": [
-                str(item.get("identifier") or item.get("id") or "").strip()
-                for item in (properties.get("references") or [])
-                if isinstance(item, dict)
-                and str(item.get("identifier") or item.get("id") or "").strip()
-            ] if isinstance(properties.get("references") or [], list) else [],
         },
         "polygon": polygon_strings or None,
         "circle": None,
@@ -477,37 +326,19 @@ def make_nws_session() -> requests.Session:
     return session
 
 
-def fetch_all_nws_alerts(
-    session: requests.Session,
-    timeout: int,
-    max_pages: int,
-    lookback_minutes: int,
-) -> list[dict[str, Any]]:
-    """Fetch NWS alerts issued during the rolling lookback window."""
-    end_time = datetime.now(timezone.utc)
-    start_time = end_time - timedelta(minutes=lookback_minutes)
-
+def fetch_all_nws_alerts(session: requests.Session, timeout: int, max_pages: int) -> list[dict[str, Any]]:
+    """Fetch the seven-day NWS alert collection, following API pagination."""
     url = NWS_ALERTS_URL
-    params: dict[str, Any] | None = {
-        "start": start_time.isoformat(timespec="seconds").replace("+00:00", "Z"),
-        "end": end_time.isoformat(timespec="seconds").replace("+00:00", "Z"),
-        "limit": PAGE_SIZE,
-    }
+    params: dict[str, Any] | None = {"limit": PAGE_SIZE}
     features: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
     seen_ids: set[str] = set()
 
-    logging.info(
-        "NWS issue-time window: %s through %s (%s-minute lookback)",
-        params["start"], params["end"], lookback_minutes,
-    )
-
     for page_number in range(1, max_pages + 1):
-        request_key = url + (str(params) if params else "")
-        if request_key in seen_urls:
+        if url in seen_urls:
             logging.warning("NWS pagination repeated a URL; stopping safely")
             break
-        seen_urls.add(request_key)
+        seen_urls.add(url)
 
         response = session.get(url, params=params, timeout=timeout)
         response.raise_for_status()
@@ -540,22 +371,17 @@ def fetch_all_nws_alerts(
         if next_url:
             parsed = urlparse(next_url)
             if parsed.scheme != "https" or parsed.netloc != NWS_API_HOST:
-                raise RuntimeError(
-                    "NWS API returned an unexpected pagination URL; refusing to follow it"
-                )
+                raise RuntimeError("NWS API returned an unexpected pagination URL; refusing to follow it")
             url = next_url
             params = None
         elif cursor:
             url = NWS_ALERTS_URL
-            params = {
-                "start": start_time.isoformat(timespec="seconds").replace("+00:00", "Z"),
-                "end": end_time.isoformat(timespec="seconds").replace("+00:00", "Z"),
-                "limit": PAGE_SIZE,
-                "cursor": cursor,
-            }
+            params = {"limit": PAGE_SIZE, "cursor": cursor}
         else:
             break
 
+        # NWS recommends conservative polling. A short pause between pages
+        # also avoids hammering the API during a large seven-day response.
         time.sleep(0.25)
     else:
         logging.warning(
@@ -584,7 +410,6 @@ def get_existing_sources(
     headers = {
         "apikey": supabase_key,
         "Authorization": f"Bearer {supabase_key}",
-        "Accept": "application/json",
     }
 
     for batch in chunks(identifiers, UPSERT_BATCH_SIZE):
@@ -644,7 +469,6 @@ def upsert_records(
     headers = {
         "apikey": supabase_key,
         "Authorization": f"Bearer {supabase_key}",
-        "Accept": "application/json",
         "Content-Type": "application/json",
         "Prefer": "resolution=merge-duplicates,return=minimal",
     }
@@ -670,100 +494,6 @@ def upsert_records(
     return published
 
 
-def reconcile_referenced_alerts(
-    session: requests.Session,
-    supabase_url: str,
-    supabase_key: str,
-    records: list[dict[str, Any]],
-    timeout: int,
-) -> int:
-    """Archive prior CAP records named by an NWS Update or Cancel message."""
-    endpoint = f"{supabase_url.rstrip('/')}/rest/v1/{SUPABASE_TABLE}"
-    headers = {
-        "apikey": supabase_key,
-        "Authorization": f"Bearer {supabase_key}",
-        "Accept": "application/json",
-        "Content-Type": "application/json",
-        "Prefer": "return=minimal",
-    }
-    changes: dict[str, str] = {}
-    for record in records:
-        geocode = record.get("geocode") or {}
-        message_type = str(geocode.get("message_type") or "").lower()
-        if message_type not in {"cancel", "update"}:
-            continue
-        new_status = "cancelled" if message_type == "cancel" else "updated"
-        for identifier in geocode.get("references") or []:
-            identifier = str(identifier).strip()
-            if identifier and identifier != record.get("cap_identifier"):
-                changes[identifier] = new_status
-
-    changed = 0
-    now_iso = datetime.now(timezone.utc).isoformat()
-    for identifier, new_status in changes.items():
-        response = session.patch(
-            endpoint,
-            params={"cap_identifier": f"eq.{identifier}", "status": "eq.active"},
-            headers=headers,
-            json={"status": new_status, "updated_at": now_iso},
-            timeout=timeout,
-        )
-        if not response.ok:
-            logging.error(
-                "Supabase reference reconciliation failed for %s (HTTP %s): %s",
-                identifier, response.status_code, response.text[:2000],
-            )
-            response.raise_for_status()
-        changed += 1
-        logging.info("Marked referenced CAP alert %s as %s.", identifier, new_status)
-    logging.info("CAP reference reconciliation complete: %d referenced alert(s) updated.", changed)
-    return changed
-
-
-def delete_old_nws_alerts(
-    session: requests.Session,
-    supabase_url: str,
-    supabase_key: str,
-    retention_days: int,
-    timeout: int,
-) -> None:
-    """Delete only expired/cancelled NWS-only rows older than the retention window.
-
-    Exact source matching protects FEMA records, including records that share a
-    CAP identifier with an NWS alert. Active NWS alerts are also retained.
-    """
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=retention_days))
-    cutoff_text = cutoff.isoformat(timespec="seconds").replace("+00:00", "Z")
-    endpoint = f"{supabase_url.rstrip('/')}/rest/v1/{SUPABASE_TABLE}"
-    headers = {
-        "apikey": supabase_key,
-        "Authorization": f"Bearer {supabase_key}",
-        "Accept": "application/json",
-        "Prefer": "return=minimal",
-    }
-    response = session.delete(
-        endpoint,
-        headers=headers,
-        params={
-            "source": "eq.NWS",
-            "issued_at": f"lt.{cutoff_text}",
-            "status": "neq.active",
-        },
-        timeout=timeout,
-    )
-    if not response.ok:
-        logging.error(
-            "NWS retention cleanup failed (HTTP %s): %s",
-            response.status_code, response.text[:2000],
-        )
-        response.raise_for_status()
-    logging.info(
-        "NWS retention cleanup completed: removed inactive NWS-only records "
-        "issued before %s (retention=%s days)",
-        cutoff_text, retention_days,
-    )
-
-
 def main() -> int:
     configure_logging()
 
@@ -772,31 +502,21 @@ def main() -> int:
         supabase_key = required_env("SUPABASE_SECRET_KEY")
         timeout = int(os.getenv("REQUEST_TIMEOUT", "30"))
         max_pages = int(os.getenv("NWS_MAX_PAGES", "20"))
-        lookback_minutes = int(os.getenv("NWS_LOOKBACK_MINUTES", "25"))
-        retention_days = int(os.getenv("NWS_RETENTION_DAYS", "14"))
-        if timeout < 1 or max_pages < 1 or lookback_minutes < 1 or retention_days < 1:
-            raise ValueError(
-                "REQUEST_TIMEOUT, NWS_MAX_PAGES, NWS_LOOKBACK_MINUTES, and "
-                "NWS_RETENTION_DAYS must be positive integers"
-            )
+        if timeout < 1 or max_pages < 1:
+            raise ValueError("REQUEST_TIMEOUT and NWS_MAX_PAGES must be positive integers")
 
         session = make_nws_session()
 
         logging.info("Starting NWS public alert publisher")
-        logging.info(
-            "Source: %s (rolling %s-minute issue-time window)",
-            NWS_ALERTS_URL, lookback_minutes,
-        )
+        logging.info("Source: %s (seven-day alert collection)", NWS_ALERTS_URL)
 
-        features = fetch_all_nws_alerts(
-            session, timeout, max_pages, lookback_minutes
-        )
+        features = fetch_all_nws_alerts(session, timeout, max_pages)
         logging.info("Fetched %s unique NWS alert features", len(features))
 
         records: list[dict[str, Any]] = []
         skipped = 0
         for feature in features:
-            record = derive_record(feature, session=session, timeout=timeout)
+            record = derive_record(feature)
             if record:
                 records.append(record)
             else:
@@ -810,21 +530,11 @@ def main() -> int:
         published = upsert_records(
             session, supabase_url, supabase_key, records, timeout
         )
-        reconciled = reconcile_referenced_alerts(
-            session, supabase_url, supabase_key, records, timeout
-        )
-
-        # Keep the NWS archive manageable. FEMA records are never eligible for
-        # this deletion because cleanup matches source exactly to "NWS".
-        delete_old_nws_alerts(
-            session, supabase_url, supabase_key, retention_days, timeout
-        )
 
         logging.info(
-            "NWS publishing complete: %s records submitted to Supabase; %s earlier "
-            "alerts cancelled or superseded; %s fetched features; FEMA duplicates "
-            "preserved; NWS retention=%s days",
-            published, reconciled, len(features), retention_days,
+            "NWS publishing complete: %s records submitted to Supabase; "
+            "%s fetched features; FEMA duplicates preserved",
+            published, len(features),
         )
         return 0
 
