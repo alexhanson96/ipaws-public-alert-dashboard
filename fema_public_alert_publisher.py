@@ -241,6 +241,14 @@ def representative_alert_coordinate(polygons, circles):
     return None
 
 
+
+
+def is_generic_area_description(value):
+    """Return True for feed placeholders that do not identify a real place."""
+    text = re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
+    return text in {"affectedarea", "unknown", "unspecified", "locationunavailable", "area"}
+
+
 def reverse_geocode_coordinates(latitude, longitude):
     """Look up broad US geography for coordinates using the Census API."""
     params = urlencode({
@@ -425,12 +433,16 @@ def parse_cap(xml_bytes, feed_name):
     # Area descriptions are the best source-provided human-readable
     # geography; retain them all rather than guessing a county name.
     county_value = "; ".join(area_descriptions)
+    generic_area = bool(area_descriptions) and all(
+        is_generic_area_description(value) for value in area_descriptions
+    )
 
-    # Some WEA alerts provide only a circle/polygon and no readable location
-    # or geocodes. In that case, use the geometry to look up broad geography.
-    # Existing FEMA-provided state/county information always takes priority.
+    # Some WEA alerts contain placeholder text such as "AffectedArea" even
+    # though the CAP message includes usable coordinates. Treat that text as
+    # missing and resolve the coordinates to a nearby city/county/state.
+    # Real source-provided geography continues to take priority.
     coordinate_location = None
-    if not state_value or not county_value:
+    if not state_value or not county_value or generic_area:
         representative = representative_alert_coordinate(polygons, circles)
         if representative:
             coordinate_location = reverse_geocode_coordinates(*representative)
@@ -443,14 +455,15 @@ def parse_cap(xml_bytes, feed_name):
                         state_value = US_STATE_FIPS[state_code_value]
                     if state_code_value not in state_codes:
                         state_codes.append(state_code_value)
-                if not county_value and coordinate_location["county"]:
+                if (not county_value or generic_area) and coordinate_location["county"]:
                     county_value = coordinate_location["county"]
                 if not county_code_value and coordinate_location["state_fips"] in US_STATE_FIPS and coordinate_location["county_fips"].isdigit():
                     county_code_value = coordinate_location["state_fips"] + coordinate_location["county_fips"]
                     pair = (coordinate_location["state_fips"], coordinate_location["county_fips"])
                     if pair not in county_codes:
                         county_codes.append(pair)
-                if not area_descriptions:
+                if not area_descriptions or generic_area:
+                    area_descriptions = []
                     locality_parts = []
                     if coordinate_location["city"]:
                         locality_parts.append(coordinate_location["city"])
