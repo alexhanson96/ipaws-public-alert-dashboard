@@ -4,7 +4,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>National IPAWS Alert Monitor</title>
+<title>IPAWS Alert Monitoring Service</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
 :root {
@@ -48,7 +48,7 @@ header p { color: #cbd9e5; margin-bottom: 0; }
 main { padding: 25px 18px 45px; }
 .stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 14px;
   margin-bottom: 22px;
 }
@@ -64,7 +64,7 @@ main { padding: 25px 18px 45px; }
 h2 { color: var(--navy); font-size: 19px; margin: 0 0 15px; }
 .filters {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 13px;
 }
 label { display: block; font-size: 12px; font-weight: bold; margin-bottom: 6px; }
@@ -150,8 +150,8 @@ footer { padding: 20px; color: var(--muted); font-size: 12px; }
 
 <header>
   <div class="header-inner">
-    <h1>NATIONAL IPAWS ALERT MONITOR</h1>
-    <p>Nationwide public emergency alert information</p>
+    <h1>IPAWS ALERT MONITORING SERVICE</h1>
+    <p>Monitoring FEMA IPAWS and NWS for public alerts</p>
     <span class="status">● DASHBOARD PREVIEW</span>
   </div>
 </header>
@@ -161,10 +161,6 @@ footer { padding: 20px; color: var(--muted); font-size: 12px; }
     <div class="stat">
       <strong id="activeCount">0</strong>
       <span>Active alerts</span>
-    </div>
-    <div class="stat">
-      <strong>50</strong>
-      <span>States covered</span>
     </div>
     <div class="stat">
       <strong id="archiveCount">0</strong>
@@ -188,14 +184,15 @@ footer { padding: 20px; color: var(--muted); font-size: 12px; }
         </select>
       </div>
       <div>
-        <label for="typeFilter">ALERT TYPE</label>
+        <label for="typeFilter">ALERT CATEGORY</label>
         <select id="typeFilter">
-          <option value="">All alert types</option>
-          <option value="WEA">WEA</option>
-          <option value="EAS">EAS</option>
-          <option value="CEM">CEM</option>
-          <option value="RWT">RWT</option>
-          <option value="OTHER">Other</option>
+          <option value="">All categories</option>
+        </select>
+      </div>
+      <div>
+        <label for="eventFilter">EVENT TYPE</label>
+        <select id="eventFilter">
+          <option value="">All event types</option>
         </select>
       </div>
     </div>
@@ -204,13 +201,7 @@ footer { padding: 20px; color: var(--muted); font-size: 12px; }
   <section class="panel">
     <h2>National alert map</h2>
     <div id="map"></div>
-    <div class="map-legend" aria-label="Map alert type legend">
-      <span class="legend-item"><i class="legend-dot" style="background:#c04435"></i> WEA</span>
-      <span class="legend-item"><i class="legend-dot" style="background:#28618a"></i> EAS</span>
-      <span class="legend-item"><i class="legend-dot" style="background:#b47b20"></i> CEM</span>
-      <span class="legend-item"><i class="legend-dot" style="background:#8996a3"></i> RWT</span>
-      <span class="legend-item"><i class="legend-dot" style="background:#6b55a3"></i> Other</span>
-    </div>
+    <div class="map-legend" id="mapLegend" aria-label="Map alert category legend"></div>
     <p class="meta" id="mapNote">Map shapes and markers appear when FEMA supplies usable geographic coordinates. Alerts with only county or state codes are not assigned guessed locations.</p>
   </section>
 
@@ -286,6 +277,8 @@ let view = "active";
 const stateFilter = document.getElementById("stateFilter");
 const countyFilter = document.getElementById("countyFilter");
 const typeFilter = document.getElementById("typeFilter");
+const eventFilter = document.getElementById("eventFilter");
+const mapLegend = document.getElementById("mapLegend");
 const alertList = document.getElementById("alertList");
 const statusBadge = document.querySelector(".status");
 const mapNote = document.getElementById("mapNote");
@@ -385,6 +378,9 @@ function prepareAlert(row) {
         county: row.county || "",
         type: normalizeType(row.alert_type),
         event: row.headline || row.event || row.event_code || "Emergency Alert",
+        eventName: row.event || row.event_code || "Unspecified event",
+        eventCode: row.event_code || "",
+        eventKey: (row.event_code || "NO_CODE") + "::" + (row.event || "Unspecified event"),
         active: isActive(row),
         time: formatDate(row.issued_at),
         place: row.area_description || [row.county, row.state].filter(Boolean).join(", ")
@@ -417,14 +413,82 @@ function updateCounties() {
     if (counties.includes(previous)) countyFilter.value = previous;
 }
 
+
+function updateTypeFilters() {
+    const selectedCategory = typeFilter.value;
+    const categories = [...new Set(alerts
+        .filter(a => view === "active" ? a.active : !a.active)
+        .filter(a => !stateFilter.value || a.stateCodes.includes(stateFilter.value))
+        .filter(a => !countyFilter.value || a.county === countyFilter.value)
+        .map(a => a.type)
+    )].sort((a, b) => ["WEA", "EAS", "CEM", "RWT", "OTHER"].indexOf(a) - ["WEA", "EAS", "CEM", "RWT", "OTHER"].indexOf(b));
+
+    typeFilter.innerHTML = '<option value="">All categories</option>';
+    categories.forEach(category => {
+        const option = document.createElement("option");
+        option.value = category;
+        option.textContent = category === "OTHER" ? "Other / unclassified" : category;
+        typeFilter.appendChild(option);
+    });
+    if (categories.includes(selectedCategory)) typeFilter.value = selectedCategory;
+
+    const selectedEvent = eventFilter.value;
+    const eventTypes = new Map();
+    alerts
+        .filter(a => view === "active" ? a.active : !a.active)
+        .filter(a => !stateFilter.value || a.stateCodes.includes(stateFilter.value))
+        .filter(a => !countyFilter.value || a.county === countyFilter.value)
+        .forEach(a => {
+            if (!eventTypes.has(a.eventKey)) {
+                const label = a.eventName + (a.eventCode ? " (" + a.eventCode + ")" : "");
+                eventTypes.set(a.eventKey, label);
+            }
+        });
+
+    eventFilter.innerHTML = '<option value="">All event types</option>';
+    [...eventTypes.entries()]
+        .sort((a, b) => a[1].localeCompare(b[1]))
+        .forEach(([key, label]) => {
+            const option = document.createElement("option");
+            option.value = key;
+            option.textContent = label;
+            eventFilter.appendChild(option);
+        });
+    if (eventTypes.has(selectedEvent)) eventFilter.value = selectedEvent;
+}
+
+function renderMapLegend(results) {
+    mapLegend.innerHTML = "";
+    const categories = [...new Set(results.map(a => a.type))]
+        .sort((a, b) => ["WEA", "EAS", "CEM", "RWT", "OTHER"].indexOf(a) - ["WEA", "EAS", "CEM", "RWT", "OTHER"].indexOf(b));
+
+    if (!categories.length) {
+        const empty = document.createElement("span");
+        empty.textContent = "No alert categories to display";
+        mapLegend.appendChild(empty);
+        return;
+    }
+
+    categories.forEach(category => {
+        const item = document.createElement("span");
+        item.className = "legend-item";
+        const dot = document.createElement("i");
+        dot.className = "legend-dot";
+        dot.style.background = typeColors[category] || typeColors.OTHER;
+        item.appendChild(dot);
+        item.appendChild(document.createTextNode(category === "OTHER" ? "Other / unclassified" : category));
+        mapLegend.appendChild(item);
+    });
+}
+
 function filteredAlerts() {
     return alerts.filter(a => {
         const stateOK = !stateFilter.value || a.stateCodes.includes(stateFilter.value);
         const countyOK = !countyFilter.value || a.county === countyFilter.value;
-        const typeOK = !typeFilter.value ||
-            (typeFilter.value === "OTHER" ? a.type === "OTHER" : a.type === typeFilter.value);
+        const typeOK = !typeFilter.value || a.type === typeFilter.value;
+        const eventOK = !eventFilter.value || a.eventKey === eventFilter.value;
         const viewOK = view === "active" ? a.active : !a.active;
-        return stateOK && countyOK && typeOK && viewOK;
+        return stateOK && countyOK && typeOK && eventOK && viewOK;
     });
 }
 
@@ -570,7 +634,9 @@ function renderMap(results) {
 }
 
 function render() {
+    updateTypeFilters();
     const results = filteredAlerts();
+    renderMapLegend(results);
     alertList.innerHTML = "";
 
     if (!results.length) {
@@ -662,13 +728,22 @@ async function loadAlerts() {
 
 stateFilter.addEventListener("change", () => {
     updateCounties();
+    typeFilter.value = "";
+    eventFilter.value = "";
     render();
 });
-countyFilter.addEventListener("change", render);
+countyFilter.addEventListener("change", () => {
+    typeFilter.value = "";
+    eventFilter.value = "";
+    render();
+});
 typeFilter.addEventListener("change", render);
+eventFilter.addEventListener("change", render);
 
 document.getElementById("activeTab").addEventListener("click", () => {
     view = "active";
+    typeFilter.value = "";
+    eventFilter.value = "";
     document.getElementById("activeTab").classList.add("selected");
     document.getElementById("archiveTab").classList.remove("selected");
     render();
@@ -676,6 +751,8 @@ document.getElementById("activeTab").addEventListener("click", () => {
 
 document.getElementById("archiveTab").addEventListener("click", () => {
     view = "archive";
+    typeFilter.value = "";
+    eventFilter.value = "";
     document.getElementById("archiveTab").classList.add("selected");
     document.getElementById("activeTab").classList.remove("selected");
     render();
