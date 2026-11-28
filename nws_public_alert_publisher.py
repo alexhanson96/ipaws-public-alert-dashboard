@@ -44,7 +44,7 @@ NWS_API_HOST = "api.weather.gov"
 SUPABASE_TABLE = "alerts"
 PAGE_SIZE = 500
 UPSERT_BATCH_SIZE = 100
-EXISTING_LOOKUP_BATCH_SIZE = 20
+EXISTING_LOOKUP_BATCH_SIZE = 5
 
 STATE_NAMES = {
     "AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas",
@@ -432,6 +432,9 @@ def get_existing_sources(
         "Authorization": f"Bearer {supabase_key}",
     }
 
+    # Keep the PostgREST URL short. CAP identifiers are long URNs, and
+    # larger `in.(...)` filters can trigger HTTP 404 responses at the API
+    # gateway even when the table and credentials are valid.
     for batch in chunks(identifiers, EXISTING_LOOKUP_BATCH_SIZE):
         in_filter = "in.(" + ",".join(batch) + ")"
         response = session.get(
@@ -443,7 +446,13 @@ def get_existing_sources(
             },
             timeout=timeout,
         )
-        response.raise_for_status()
+        if not response.ok:
+            logging.error(
+                "Supabase existing-alert lookup failed (HTTP %s): %s",
+                response.status_code,
+                response.text[:2000],
+            )
+            response.raise_for_status()
         for row in response.json():
             identifier = row.get("cap_identifier")
             if identifier:
