@@ -209,6 +209,21 @@ function cleanEventLabel(value) {
 }
 function formatDate(value) { if(!value)return "Unavailable"; const d=new Date(value); if(Number.isNaN(d.getTime()))return "Unavailable"; return d.toLocaleString([],{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}); }
 function isActive(row) { if(String(row.status||"active").toLowerCase()!=="active")return false; if(row.expires_at){const d=new Date(row.expires_at);if(!Number.isNaN(d.getTime())&&d.getTime()<=Date.now())return false;} return true; }
+function countyFipsFromRow(row){
+  const codes=new Set();
+  const add=value=>{const digits=String(value||"").replace(/\D/g,"");if(digits.length===6&&digits.startsWith("0")){const code=digits.slice(1);if(stateFipsToPostal[code.slice(0,2)])codes.add(code);}else if(digits.length===5&&stateFipsToPostal[digits.slice(0,2)])codes.add(digits);};
+  String(row.county_code||"").split(/[,;\s]+/).forEach(add);
+  const items=row.geocode?.items||[];
+  (Array.isArray(items)?items:[items]).forEach(item=>{if(item&&typeof item==="object"&&/same|fips/i.test(String(item.valueName||"")))add(item.value);});
+  return [...codes];
+}
+function capBlockChannels(row){
+  const saved=row.geocode?.blockchannel||row.geocode?.blockChannel;
+  if(saved){const values=Array.isArray(saved)?saved:[saved];return [...new Set(values.map(v=>String(v).trim()).filter(Boolean))];}
+  const root=row.raw_cap||{};let infos=root.info||[];if(!Array.isArray(infos))infos=[infos];const found=[];
+  infos.forEach(info=>{let params=info?.parameter||[];if(!Array.isArray(params))params=[params];params.forEach(param=>{const name=String(param?.valuename||param?.valueName||"").trim().toUpperCase();const value=param?.value;if(name==="BLOCKCHANNEL"&&value){(Array.isArray(value)?value:[value]).forEach(v=>found.push(String(v).trim()));}});});
+  return [...new Set(found.filter(Boolean))];
+}
 function prepareAlert(row) {
   const stateCodes=normalizeStateValues(row);
   const stateNames=stateCodes.map(code=>states.find(([abbr])=>abbr===code)?.[1]).filter(Boolean);
@@ -219,15 +234,17 @@ function prepareAlert(row) {
   if(coordinateLocation.city)localityParts.push(coordinateLocation.city);
   if(coordinateLocation.county)localityParts.push(coordinateLocation.county+" County");
   if(coordinateLocation.state)localityParts.push(coordinateLocation.state);
+  const countyNames=countyFipsFromRow(row).map(code=>countyCatalog.find(c=>c.fips===code)?.name+" County").filter(value=>value&&value!=="undefined County");
+  const codeLocation=[...new Set(countyNames)].join(", ");
   const fallbackParts=[row.county,row.state].filter(value=>value&&!/^(affectedarea|affected area|unknown|location unavailable|unspecified|area)$/i.test(String(value).trim()));
-  let place=(!genericArea?rawArea:"")||localityParts.join(", ")||fallbackParts.join(", ");
+  let place=(!genericArea?rawArea:"")||([codeLocation,...stateNames].filter(Boolean).join(", "))||localityParts.join(", ")||fallbackParts.join(", ");
   // NWS zone names such as "Central Highlands" are useful, but need a state
   // so visitors unfamiliar with the region can place them.
   if(place&&stateNames.length&&!stateNames.some(name=>place.toLowerCase().includes(name.toLowerCase()))){
     place += ", "+stateNames.join(", ");
   }
   if(!place&&stateNames.length)place=stateNames.join(", ");
-  const a={...row,stateCodes,state:stateCodes.length===1?stateCodes[0]:"",county:row.county||"",type:normalizeType(row),event:row.headline||row.event||row.event_code||"Emergency Alert",eventName:cleanEventLabel(row.event||row.event_code||"Unspecified event"),eventCode:cleanEventLabel(row.event_code||""),eventKey:(row.event_code||"NO_CODE")+"::"+(row.event||"Unspecified event"),active:isActive(row),time:formatDate(row.issued_at),place};
+  const a={...row,stateCodes,state:stateCodes.length===1?stateCodes[0]:"",county:row.county||"",blockChannels:capBlockChannels(row),type:normalizeType(row),event:row.headline||row.event||row.event_code||"Emergency Alert",eventName:cleanEventLabel(row.event||row.event_code||"Unspecified event"),eventCode:cleanEventLabel(row.event_code||""),eventKey:(row.event_code||"NO_CODE")+"::"+(row.event||"Unspecified event"),active:isActive(row),time:formatDate(row.issued_at),place};
   a.priority=isPriorityAlert(a); return a;
 }
 function isTestAlert(a) {
@@ -447,6 +464,8 @@ function render(){
     addTextElement(details,"div",(isTestAlert(a)?"TEST · ":"")+a.type+" · "+(a.active?"Active":"Expired / archived"),"meta");
     addTextElement(details,"div","Issued: "+a.time+" · Expires: "+formatDate(a.expires_at),"meta");
     if(a.eventName)addTextElement(details,"p","Event: "+cleanEventLabel(a.eventName));if(a.eventCode&&a.eventCode!==a.eventName)addTextElement(details,"p","Event code: "+cleanEventLabel(a.eventCode));
+    if(a.sender)addTextElement(details,"p","Sender: "+a.sender);
+    if(a.blockChannels?.length)addTextElement(details,"p","Block channel: "+a.blockChannels.join(", "));
     if(a.description)addTextElement(details,"p",a.description);
     if(a.instruction)addTextElement(details,"p","Instructions: "+a.instruction);
     const button=document.createElement("button");button.type="button";button.className="details-button";button.textContent="Show details";button.setAttribute("aria-expanded","false");button.addEventListener("click",()=>{const open=details.hidden;details.hidden=!open;button.textContent=open?"Hide details":"Show details";button.setAttribute("aria-expanded",String(open));});
@@ -465,10 +484,11 @@ async function loadAlerts(){
     const response=await fetch(endpoint,{method:"GET",headers:{"apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+SUPABASE_PUBLISHABLE_KEY},cache:"no-store"});
     if(!response.ok)throw new Error("Supabase returned "+response.status+": "+await response.text());
     const rows=await response.json();
+    await updateCounties();
     recentAlerts=rows.map(prepareAlert);
     const merged=new Map(recentAlerts.map(a=>[String(a.cap_identifier||a.id),a]));
     archiveCache.forEach((a,key)=>merged.set(key,a));
-    alerts=[...merged.values()];updateCounts();await updateCounties();render();statusBadge.textContent="● DATABASE CONNECTED";
+    alerts=[...merged.values()];updateCounts();render();statusBadge.textContent="● DATABASE CONNECTED";
   }catch(error){console.error("Supabase connection error:",error);statusBadge.textContent="DATABASE CONNECTION ERROR";alertList.textContent="Unable to load alerts. Please check the database connection and try again.";mapNote.textContent="The map could not load alert records from the database.";}
 }
 function resetActivePage(){activePage=1;}
