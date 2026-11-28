@@ -443,6 +443,13 @@ def derive_record(
             "counties": county_codes,
             "areas": [area_description] if area_description else [],
             "coordinate_location": coordinate_location,
+            "message_type": message_type,
+            "references": [
+                str(item.get("identifier") or item.get("id") or "").strip()
+                for item in (properties.get("references") or [])
+                if isinstance(item, dict)
+                and str(item.get("identifier") or item.get("id") or "").strip()
+            ] if isinstance(properties.get("references") or [], list) else [],
         },
         "polygon": polygon_strings or None,
         "circle": None,
@@ -661,6 +668,56 @@ def upsert_records(
     return published
 
 
+def reconcile_referenced_alerts(
+    session: requests.Session,
+    supabase_url: str,
+    supabase_key: str,
+    records: list[dict[str, Any]],
+    timeout: int,
+) -> int:
+    """Archive prior CAP records named by an NWS Update or Cancel message."""
+    endpoint = f"{supabase_url.rstrip('/')}/rest/v1/{SUPABASE_TABLE}"
+    headers = {
+        "apikey": supabase_key,
+        "Authorization": f"Bearer {supabase_key}",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Prefer": "return=minimal",
+    }
+    changes: dict[str, str] = {}
+    for record in records:
+        geocode = record.get("geocode") or {}
+        message_type = str(geocode.get("message_type") or "").lower()
+        if message_type not in {"cancel", "update"}:
+            continue
+        new_status = "cancelled" if message_type == "cancel" else "updated"
+        for identifier in geocode.get("references") or []:
+            identifier = str(identifier).strip()
+            if identifier and identifier != record.get("cap_identifier"):
+                changes[identifier] = new_status
+
+    changed = 0
+    now_iso = datetime.now(timezone.utc).isoformat()
+    for identifier, new_status in changes.items():
+        response = session.patch(
+            endpoint,
+            params={"cap_identifier": f"eq.{identifier}", "status": "eq.active"},
+            headers=headers,
+            json={"status": new_status, "updated_at": now_iso},
+            timeout=timeout,
+        )
+        if not response.ok:
+            logging.error(
+                "Supabase reference reconciliation failed for %s (HTTP %s): %s",
+                identifier, response.status_code, response.text[:2000],
+            )
+            response.raise_for_status()
+        changed += 1
+        logging.info("Marked referenced CAP alert %s as %s.", identifier, new_status)
+    logging.info("CAP reference reconciliation complete: %d referenced alert(s) updated.", changed)
+    return changed
+
+
 def delete_old_nws_alerts(
     session: requests.Session,
     supabase_url: str,
@@ -751,6 +808,9 @@ def main() -> int:
         published = upsert_records(
             session, supabase_url, supabase_key, records, timeout
         )
+        reconciled = reconcile_referenced_alerts(
+            session, supabase_url, supabase_key, records, timeout
+        )
 
         # Keep the NWS archive manageable. FEMA records are never eligible for
         # this deletion because cleanup matches source exactly to "NWS".
@@ -759,9 +819,10 @@ def main() -> int:
         )
 
         logging.info(
-            "NWS publishing complete: %s records submitted to Supabase; "
-            "%s fetched features; FEMA duplicates preserved; NWS retention=%s days",
-            published, len(features), retention_days,
+            "NWS publishing complete: %s records submitted to Supabase; %s earlier "
+            "alerts cancelled or superseded; %s fetched features; FEMA duplicates "
+            "preserved; NWS retention=%s days",
+            published, reconciled, len(features), retention_days,
         )
         return 0
 
