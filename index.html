@@ -226,7 +226,11 @@ footer { padding: 20px; color: var(--muted); font-size: 12px; }
 </footer>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
 <script>
+const SUPABASE_URL = "https://fpaoeshrqmppbmgahgix.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_MaRcElxYWOIVPV3xSBXJWg_R8wWcB9G";
+
 const states = [
 ["AL","Alabama"],["AK","Alaska"],["AZ","Arizona"],["AR","Arkansas"],
 ["CA","California"],["CO","Colorado"],["CT","Connecticut"],["DE","Delaware"],
@@ -243,117 +247,323 @@ const states = [
 ["WI","Wisconsin"],["WY","Wyoming"]
 ];
 
-const alerts = [
-{id:1,event:"Required Weekly Test",type:"RWT",state:"MN",county:"Hennepin",place:"Hennepin County, Minnesota",time:"2026-11-27 16:32 CT",active:true,lat:44.98,lng:-93.27},
-{id:2,event:"Civil Emergency Message",type:"CEM",state:"IA",county:"Polk",place:"Polk County, Iowa",time:"2026-11-27 16:18 CT",active:true,lat:41.59,lng:-93.62},
-{id:3,event:"Emergency Alert System",type:"EAS",state:"IL",county:"Cook",place:"Cook County, Illinois",time:"2026-11-27 15:56 CT",active:true,lat:41.84,lng:-87.82},
-{id:4,event:"Wireless Emergency Alert",type:"WEA",state:"CA",county:"Los Angeles",place:"Los Angeles County, California",time:"2026-11-27 14:45 CT",active:true,lat:34.05,lng:-118.24},
-{id:5,event:"Required Weekly Test",type:"RWT",state:"WI",county:"Dane",place:"Dane County, Wisconsin",time:"2026-11-26 11:00 CT",active:false,lat:43.07,lng:-89.40},
-{id:6,event:"Civil Emergency Message",type:"CEM",state:"TX",county:"Harris",place:"Harris County, Texas",time:"2026-11-25 09:20 CT",active:false,lat:29.76,lng:-95.37}
-];
+let alerts = [];
+let view = "active";
 
 const stateFilter = document.getElementById("stateFilter");
 const countyFilter = document.getElementById("countyFilter");
 const typeFilter = document.getElementById("typeFilter");
-let view = "active";
+const alertList = document.getElementById("alertList");
+const statusBadge = document.querySelector(".status");
 
-states.forEach(([code,name]) => {
-  const option = document.createElement("option");
-  option.value = code;
-  option.textContent = name;
-  stateFilter.appendChild(option);
+states.forEach(([code, name]) => {
+    const option = document.createElement("option");
+    option.value = code;
+    option.textContent = name;
+    stateFilter.appendChild(option);
 });
 
-const map = L.map("map").setView([39.5,-98.35],4);
+const map = L.map("map").setView([39.5, -98.35], 4);
+
 L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
 }).addTo(map);
 
 const markerLayer = L.layerGroup().addTo(map);
 
-function updateCounties() {
-  const selectedState = stateFilter.value;
-  const counties = [...new Set(alerts
-    .filter(a => !selectedState || a.state === selectedState)
-    .map(a => a.county))].sort();
+function normalizeState(value) {
+    if (!value) return "";
 
-  countyFilter.innerHTML = '<option value="">All counties</option>';
-  counties.forEach(county => {
-    const option = document.createElement("option");
-    option.value = county;
-    option.textContent = county + " County";
-    countyFilter.appendChild(option);
-  });
+    const cleaned = String(value).trim().toUpperCase();
+
+    const match = states.find(
+        ([code, name]) =>
+            code === cleaned || name.toUpperCase() === cleaned
+    );
+
+    return match ? match[0] : cleaned;
+}
+
+function normalizeType(value) {
+    if (!value) return "OTHER";
+
+    const cleaned = String(value).trim().toUpperCase();
+
+    if (["WEA", "EAS", "CEM", "RWT"].includes(cleaned)) {
+        return cleaned;
+    }
+
+    if (cleaned.includes("WIRELESS")) return "WEA";
+    if (cleaned.includes("EMERGENCY ALERT SYSTEM")) return "EAS";
+    if (cleaned.includes("CIVIL EMERGENCY")) return "CEM";
+    if (cleaned.includes("REQUIRED WEEKLY TEST")) return "RWT";
+
+    return "OTHER";
+}
+
+function formatDate(value) {
+    if (!value) return "Issue time unavailable";
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) return "Issue time unavailable";
+
+    return date.toLocaleString([], {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit"
+    });
+}
+
+function isActive(alert) {
+    const status = String(alert.status || "active").toLowerCase();
+
+    if (status !== "active") return false;
+
+    if (alert.expires_at) {
+        const expiration = new Date(alert.expires_at);
+
+        if (!Number.isNaN(expiration.getTime()) &&
+            expiration.getTime() <= Date.now()) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+function prepareAlert(row) {
+    return {
+        ...row,
+        state: normalizeState(row.state_code || row.state),
+        county: row.county || "",
+        type: normalizeType(row.alert_type),
+        event: row.headline || row.event || row.event_code || "Emergency Alert",
+        active: isActive(row),
+        time: formatDate(row.issued_at),
+        place: row.area_description ||
+            [row.county, row.state].filter(Boolean).join(", ")
+    };
+}
+
+function updateCounts() {
+    document.getElementById("activeCount").textContent =
+        alerts.filter(a => a.active).length;
+
+    document.getElementById("archiveCount").textContent =
+        alerts.filter(a => !a.active).length;
+}
+
+function updateCounties() {
+    const selectedState = stateFilter.value;
+
+    const counties = [
+        ...new Set(
+            alerts
+                .filter(a => !selectedState || a.state === selectedState)
+                .map(a => a.county)
+                .filter(Boolean)
+        )
+    ].sort();
+
+    countyFilter.innerHTML = '<option value="">All counties</option>';
+
+    counties.forEach(county => {
+        const option = document.createElement("option");
+        option.value = county;
+        option.textContent = county;
+        countyFilter.appendChild(option);
+    });
 }
 
 function filteredAlerts() {
-  return alerts.filter(a => {
-    const stateOK = !stateFilter.value || a.state === stateFilter.value;
-    const countyOK = !countyFilter.value || a.county === countyFilter.value;
-    const typeOK = !typeFilter.value ||
-      (typeFilter.value === "OTHER" ? !["WEA","EAS","CEM","RWT"].includes(a.type) : a.type === typeFilter.value);
-    const viewOK = view === "active" ? a.active : !a.active;
-    return stateOK && countyOK && typeOK && viewOK;
-  });
+    return alerts.filter(a => {
+        const stateOK =
+            !stateFilter.value || a.state === stateFilter.value;
+
+        const countyOK =
+            !countyFilter.value || a.county === countyFilter.value;
+
+        const typeOK =
+            !typeFilter.value ||
+            (typeFilter.value === "OTHER"
+                ? a.type === "OTHER"
+                : a.type === typeFilter.value);
+
+        const viewOK =
+            view === "active" ? a.active : !a.active;
+
+        return stateOK && countyOK && typeOK && viewOK;
+    });
+}
+
+function addTextElement(parent, tag, text, className) {
+    const element = document.createElement(tag);
+    element.textContent = text;
+
+    if (className) element.className = className;
+
+    parent.appendChild(element);
+    return element;
 }
 
 function render() {
-  const results = filteredAlerts();
-  const list = document.getElementById("alertList");
+    const results = filteredAlerts();
 
-  list.innerHTML = "";
-  if (!results.length) {
-    list.innerHTML = '<p class="empty">No alerts match these filters in this preview.</p>';
-  }
+    alertList.innerHTML = "";
+    markerLayer.clearLayers();
 
-  results.forEach(a => {
-    const card = document.createElement("div");
-    card.className = "alert " + a.type + (a.active ? "" : " expired");
-    card.innerHTML = `
-      <h3>${a.event} <span class="tag">${a.type}</span></h3>
-      <div class="meta">${a.place}<br>${a.time} · ${a.active ? "Active" : "Expired / archived"}</div>
-    `;
-    list.appendChild(card);
-  });
+    if (!results.length) {
+        addTextElement(
+            alertList,
+            "p",
+            alerts.length
+                ? "No alerts match these filters."
+                : "No alerts have been received from the database yet.",
+            "empty"
+        );
+    }
 
-  markerLayer.clearLayers();
-  results.forEach(a => {
-    L.marker([a.lat,a.lng]).bindPopup(
-      `<strong>${a.event}</strong><br>${a.place}<br>${a.type}`
-    ).addTo(markerLayer);
-  });
+    results.forEach(a => {
+        const card = document.createElement("div");
+
+        card.className =
+            "alert " + a.type + (a.active ? "" : " expired");
+
+        const heading = document.createElement("h3");
+        heading.textContent = a.event + " ";
+
+        const tag = document.createElement("span");
+        tag.className = "tag";
+        tag.textContent = a.type;
+
+        heading.appendChild(tag);
+        card.appendChild(heading);
+
+        addTextElement(
+            card,
+            "div",
+            a.place + " · " + a.time + " · " +
+            (a.active ? "Active" : "Expired / archived"),
+            "meta"
+        );
+
+        if (a.description) {
+            addTextElement(card, "p", a.description);
+        }
+
+        if (a.instruction) {
+            addTextElement(card, "p", "Instructions: " + a.instruction);
+        }
+
+        alertList.appendChild(card);
+    });
 }
 
-document.getElementById("activeCount").textContent = alerts.filter(a=>a.active).length;
-document.getElementById("archiveCount").textContent = alerts.filter(a=>!a.active).length;
+async function loadAlerts() {
+    if (!SUPABASE_PUBLISHABLE_KEY ||
+        SUPABASE_PUBLISHABLE_KEY === "PASTE_YOUR_PUBLISHABLE_KEY_HERE") {
+        statusBadge.textContent = "DATABASE KEY NOT CONFIGURED";
+        alertList.textContent = "The Supabase Publishable key has not been entered.";
+        return;
+    }
+
+    statusBadge.textContent = "CONNECTING TO DATABASE";
+
+    try {
+        const columns = [
+            "id", "cap_identifier", "sender", "source",
+            "event", "event_code", "alert_type", "headline",
+            "description", "instruction", "state", "state_code",
+            "county", "county_code", "area_description",
+            "geocode", "polygon", "circle", "issued_at",
+            "effective_at", "expires_at", "status"
+        ].join(",");
+
+        const endpoint =
+            SUPABASE_URL +
+            "/rest/v1/alerts?select=" +
+            columns +
+            "&order=issued_at.desc&limit=1000";
+
+        const response = await fetch(endpoint, {
+            method: "GET",
+            headers: {
+                "apikey": SUPABASE_PUBLISHABLE_KEY,
+                "Authorization": "Bearer " + SUPABASE_PUBLISHABLE_KEY
+            },
+            cache: "no-store"
+        });
+
+        if (!response.ok) {
+            const errorText = await response.text();
+            throw new Error(
+                "Supabase returned " + response.status + ": " + errorText
+            );
+        }
+
+        const rows = await response.json();
+
+        alerts = rows.map(prepareAlert);
+
+        updateCounts();
+        updateCounties();
+        render();
+
+        statusBadge.textContent = "● DATABASE CONNECTED";
+
+        const mapNote = document.querySelector("#map").parentElement.querySelector(".meta");
+
+        if (mapNote) {
+            mapNote.textContent =
+                "Alert records are connected. Map locations will appear when geographic coordinates are available.";
+        }
+
+    } catch (error) {
+        console.error("Supabase connection error:", error);
+
+        statusBadge.textContent = "DATABASE CONNECTION ERROR";
+
+        alertList.textContent =
+            "Unable to load alerts. Please check the database connection and try again.";
+    }
+}
 
 stateFilter.addEventListener("change", () => {
-  updateCounties();
-  render();
-});
-countyFilter.addEventListener("change",render);
-typeFilter.addEventListener("change",render);
-
-document.getElementById("activeTab").addEventListener("click",() => {
-  view = "active";
-  document.getElementById("activeTab").classList.add("selected");
-  document.getElementById("archiveTab").classList.remove("selected");
-  render();
-});
-document.getElementById("archiveTab").addEventListener("click",() => {
-  view = "archive";
-  document.getElementById("archiveTab").classList.add("selected");
-  document.getElementById("activeTab").classList.remove("selected");
-  render();
+    updateCounties();
+    render();
 });
 
-document.getElementById("subscribeForm").addEventListener("submit",e => {
-  e.preventDefault();
-  alert("Email subscriptions will be activated in a future update. Thank you for your interest!");
+countyFilter.addEventListener("change", render);
+typeFilter.addEventListener("change", render);
+
+document.getElementById("activeTab").addEventListener("click", () => {
+    view = "active";
+
+    document.getElementById("activeTab").classList.add("selected");
+    document.getElementById("archiveTab").classList.remove("selected");
+
+    render();
 });
 
-updateCounties();
-render();
+document.getElementById("archiveTab").addEventListener("click", () => {
+    view = "archive";
+
+    document.getElementById("archiveTab").classList.add("selected");
+    document.getElementById("activeTab").classList.remove("selected");
+
+    render();
+});
+
+document.getElementById("subscribeForm").addEventListener("submit", e => {
+    e.preventDefault();
+
+    alert("Email subscriptions will be activated in a future update. Thank you for your interest!");
+});
+
+loadAlerts();
 </script>
 </body>
 </html>
