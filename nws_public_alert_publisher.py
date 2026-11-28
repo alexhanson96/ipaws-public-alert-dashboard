@@ -431,10 +431,11 @@ def get_existing_sources(
     """Look up existing CAP IDs so an NWS copy never overwrites FEMA data."""
     existing: dict[str, str] = {}
     endpoint = f"{supabase_url.rstrip('/')}/rest/v1/{SUPABASE_TABLE}"
-    headers = {
-        "apikey": supabase_key,
-        "Authorization": f"Bearer {supabase_key}",
-    }
+headers = {
+    "apikey": supabase_key,
+    "Authorization": f"Bearer {supabase_key}",
+    "Accept": "application/json",
+}
 
     for batch in chunks(identifiers, UPSERT_BATCH_SIZE):
         in_filter = "in.(" + ",".join(batch) + ")"
@@ -498,12 +499,13 @@ def upsert_records(
         )
 
     endpoint = f"{supabase_url.rstrip('/')}/rest/v1/{SUPABASE_TABLE}"
-    headers = {
-        "apikey": supabase_key,
-        "Authorization": f"Bearer {supabase_key}",
-        "Content-Type": "application/json",
-        "Prefer": "resolution=merge-duplicates,return=minimal",
-    }
+headers = {
+    "apikey": supabase_key,
+    "Authorization": f"Bearer {supabase_key}",
+    "Accept": "application/json",
+    "Content-Type": "application/json",
+    "Prefer": "resolution=merge-duplicates,return=minimal",
+}
 
     published = 0
     for batch in chunks(publishable, UPSERT_BATCH_SIZE):
