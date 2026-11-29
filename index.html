@@ -109,7 +109,7 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
 </div></header>
 <main>
   <div class="stats">
-    <div class="stat"><strong id="activeCount">0</strong><span>Active alerts</span></div>
+    <div class="stat" aria-label="Active FEMA alerts"><strong id="activeCount">0</strong><span>Active FEMA alerts</span></div>
     <div class="stat"><strong id="activeNwsCount">0</strong><span>Active NWS alerts (all types)</span></div>
     <div class="stat"><strong id="archiveCount">0</strong><span>Archived alerts (last 72 hours)</span></div>
   </div>
@@ -428,17 +428,31 @@ function isTestAlert(a) {
   const text=[a.event,a.eventName,a.eventCode,a.headline].filter(Boolean).join(" ").toLowerCase();
   return /\b(test|rwt|required weekly test|monthly test)\b/.test(text) || a.type === "RWT";
 }
+function isRoutineWeatherTest(a) {
+  const text=[a.event,a.eventName,a.eventCode,a.headline,a.sender].filter(Boolean).join(" ").toLowerCase();
+  const code=String(a.eventCode||"").toUpperCase().trim();
+  return code==="RWT" || code.endsWith("RWT") || /\b(rwt|routine weather test|required weekly test)\b/.test(text);
+}
+function isOtherAllowedTest(a) {
+  const text=[a.event,a.eventName,a.eventCode,a.headline].filter(Boolean).join(" ").toLowerCase();
+  const code=String(a.eventCode||"").toUpperCase().trim();
+  return code.endsWith("RMT") || code.endsWith("NPT") || /\b(required monthly test|national periodic test|rmt|npt)\b/.test(text);
+}
 function isNwsNonWeatherEmergency(a) {
   const event=String(a.eventName||a.event||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
   const code=String(a.eventCode||"").toUpperCase().trim();
   return code==="CEM" || /\b(local area emergency|civil emergency message|law enforcement warning|child abduction emergency|amber alert|911 telephone outage|hazardous materials warning|radiological hazard warning|evacuation immediate|shelter in place)\b/.test(event);
 }
 function isPriorityAlert(a) {
+  // Routine Weather Tests are hidden regardless of whether they arrived through FEMA or NWS.
+  // Other test messages (including RMT and NPT) remain visible.
+  if(isRoutineWeatherTest(a))return false;
+  if(isOtherAllowedTest(a))return true;
   // The default NWS view is intentionally limited to the major hazards selected by the site owner.
   if(a.type==="NWS") {
     if(isNwsNonWeatherEmergency(a))return true;
     const event=String(a.eventName||a.event||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
-    return /\b(tornado warning|tornado watch|severe thunderstorm warning|severe thunderstorm watch|winter storm warning|winter storm watch|blizzard warning|blizzard watch|flash flood warning|flash flood watch|flood warning|flood watch|hurricane warning|hurricane watch|snow squall warning|tropical storm warning|tropical storm watch|tsunami warning|tsunami watch)\b/.test(event);
+    return /\b(tornado warning|tornado watch|severe thunderstorm warning|severe thunderstorm watch|winter storm warning|winter storm watch|blizzard warning|blizzard watch|flash flood warning|flash flood watch|hurricane warning|hurricane watch|snow squall warning|tropical storm warning|tropical storm watch|tsunami warning|tsunami watch)\b/.test(event);
   }
   // Keep FEMA IPAWS messages and other non-NWS emergency messages in the default view.
   if(String(a.source||"").toUpperCase().includes("FEMA"))return true;
@@ -458,7 +472,7 @@ function isCancellationShell(a) {
 
 function updateCounts(){
   const now=Date.now(),cutoff=now-72*60*60*1000;
-  document.getElementById("activeCount").textContent=alerts.filter(a=>a.active).length;
+  document.getElementById("activeCount").textContent=alerts.filter(a=>a.active&&(a.type==="WEA"||a.type==="EAS"||String(a.source||"").toUpperCase().includes("FEMA"))).length;
   document.getElementById("activeNwsCount").textContent=alerts.filter(a=>a.active&&a.type==="NWS").length;
   // The archive statistic counts records whose expiration/archive timestamp falls in the last 72 hours.
   document.getElementById("archiveCount").textContent=alerts.filter(a=>{
@@ -717,19 +731,30 @@ async function checkHttp(url,options={}){
   return response;
 }
 async function runHealthChecks(){
-  const now=new Date(Date.now()-5*60*1000).toISOString().replace(/\.\d{3}Z$/,"Z");
-  const checks=[
-    ["nws", ["https://api.weather.gov/alerts/active?limit=1"], {headers:{Accept:"application/geo+json, application/json"}}],
-    ["github", ["https://api.github.com/rate_limit"]],
-    ["fema", [
-      "https://apps.fema.gov/IPAWSOPEN_EAS_SERVICE/rest/eas/recent/"+encodeURIComponent(now),
-      "https://apps.fema.gov/IPAWSOPEN_EAS_SERVICE/rest/PublicWEA/recent/"+encodeURIComponent(now)
-    ]]
+  const now=new Date(Date.now()-5*60*1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const nwsUrl="https://api.weather.gov/alerts/active?limit=1";
+  const githubUrl="https://api.github.com/rate_limit";
+  const femaUrls=[
+    "https://apps.fema.gov/IPAWSOPEN_EAS_SERVICE/rest/eas/recent/"+now,
+    "https://apps.fema.gov/IPAWSOPEN_EAS_SERVICE/rest/PublicWEA/recent/"+now
   ];
-  await Promise.all(checks.map(async([name,urls,options])=>{
-    try{await Promise.all(urls.map(url=>checkHttp(url,options||{})));setHealthItem(name,true);}
-    catch(error){console.warn(name+" health check failed:",error);setHealthItem(name,false);}
-  }));
+
+  // Check each service independently. FEMA exposes separate EAS and Public WEA
+  // endpoints; Promise.all() previously marked the entire FEMA service offline
+  // when only one endpoint failed.
+  const [nwsResult,githubResult,...femaResults]=await Promise.allSettled([
+    checkHttp(nwsUrl,{headers:{Accept:"application/geo+json, application/json"}}),
+    checkHttp(githubUrl),
+    ...femaUrls.map(url=>checkHttp(url))
+  ]);
+
+  setHealthItem("nws",nwsResult.status==="fulfilled");
+  setHealthItem("github",githubResult.status==="fulfilled");
+  const femaOnline=femaResults.every(result=>result.status==="fulfilled");
+  setHealthItem("fema",femaOnline);
+  if(nwsResult.status==="rejected")console.warn("NWS health check failed:",nwsResult.reason);
+  if(githubResult.status==="rejected")console.warn("GitHub health check failed:",githubResult.reason);
+  femaResults.forEach((result,index)=>{if(result.status==="rejected")console.warn("FEMA "+(index===0?"EAS":"Public WEA")+" health check failed:",result.reason);});
 }
 
 async function loadAlerts(){
