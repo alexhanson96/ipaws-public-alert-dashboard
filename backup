@@ -1,579 +1,690 @@
-#!/usr/bin/env python3
-"""
-FEMA-only public IPAWS alert publisher.
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IPAWS Alert Monitoring Service</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root { --navy:#19344d; --blue:#28618a; --background:#f3f6f9; --border:#dce3e9; --muted:#687887; }
+* { box-sizing:border-box; }
+body { margin:0; font-family:Arial,sans-serif; background:var(--background); color:#233443; }
+header { background:var(--navy); color:white; padding:25px 20px; }
+.header-inner, main, footer { max-width:1200px; margin:auto; }
+header h1 { margin:0; font-size:27px; letter-spacing:.5px; }
+.site-title-reset { display:inline; margin:0; padding:0; border:0; border-radius:0; background:transparent; color:inherit; font:inherit; letter-spacing:inherit; text-align:left; }
+.site-title-reset:hover { color:#dceaf5; text-decoration:underline; text-underline-offset:5px; }
+.panel-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:15px; }
+.panel-heading h2 { margin:0; }
+#resetFilters { padding:8px 12px; font-size:12px; }
+header p { color:#cbd9e5; margin-bottom:0; }
+.status { display:inline-block; background:#216b50; color:white; border-radius:20px; padding:5px 11px; font-size:11px; margin-top:13px; }
+main { padding:25px 18px 45px; }
+.stats { display:grid; grid-template-columns:repeat(2,1fr); gap:14px; margin-bottom:22px; }
+.stat,.panel { background:white; border:1px solid var(--border); border-radius:9px; padding:17px; }
+.stat strong { display:block; font-size:27px; color:var(--navy); }
+.stat span { color:var(--muted); font-size:13px; }
+.panel { margin-bottom:20px; }
+h2 { color:var(--navy); font-size:19px; margin:0 0 15px; }
+.filters { display:grid; grid-template-columns:repeat(4,1fr); gap:13px; }
+label { display:block; font-size:12px; font-weight:bold; margin-bottom:6px; }
+select,input { width:100%; padding:11px; border:1px solid var(--border); border-radius:6px; background:white; font-size:14px; }
+.tabs { display:flex; gap:8px; margin-bottom:15px; }
+button { cursor:pointer; border:0; padding:10px 15px; border-radius:6px; background:#e8eef3; color:var(--navy); font-weight:bold; }
+button.selected { background:var(--blue); color:white; }
+#map { height:430px; border-radius:7px; z-index:1; }
+.map-legend { display:flex; flex-wrap:wrap; gap:12px; margin:10px 0 0; font-size:12px; color:var(--muted); }
+.legend-item { display:flex; align-items:center; gap:5px; }
+.legend-dot { width:10px; height:10px; border-radius:50%; display:inline-block; }
+.legend-outline { width:15px; height:11px; border:2px dashed #40566a; display:inline-block; background:#e9eef2; }
+.map-popup h3 { margin:0 0 6px; font-size:14px; color:var(--navy); }
+.map-popup p { margin:4px 0; font-size:12px; line-height:1.4; white-space:pre-line; }
+.map-popup .popup-type { font-weight:bold; }
+.alert { border:1px solid var(--border); border-left:5px solid var(--blue); border-radius:6px; padding:14px; margin-bottom:11px; background:white; }
+.alert.RWT { border-left-color:#8996a3; }
+.alert.WEA { border-left-color:#c04435; }
+.alert.CEM { border-left-color:#b47b20; }
+.alert.EAS { border-left-color:#28618a; }
+.alert.NWS { border-left-color:#26816f; }
+.alert h3 { margin:0 0 7px; font-size:16px; }
+.alert-location { color:#40566a; font-size:13px; line-height:1.5; }
+.alert-details { margin-top:12px; padding-top:10px; border-top:1px solid var(--border); }
+.alert-details p { margin:7px 0; font-size:13px; line-height:1.5; white-space:pre-wrap; }
+.details-button { margin-top:9px; padding:7px 10px; font-size:12px; }
+.meta { color:var(--muted); font-size:12px; line-height:1.7; }
+.time-meta { white-space:pre-line; }
+.tag { display:inline-block; background:#edf2f6; color:#40566a; padding:4px 7px; border-radius:4px; font-size:11px; font-weight:bold; }
+.expired { opacity:.75; }
+.empty { color:var(--muted); padding:20px 0; }
+.priority-controls { display:flex; align-items:center; gap:9px; margin:0 0 14px; color:#40566a; font-size:13px; }
+.priority-controls input { width:auto; margin:0; }
+.activity-controls { display:flex; flex-wrap:wrap; gap:18px; align-items:center; margin:0 0 14px; }
+.archive-date-controls { display:flex; flex-wrap:wrap; align-items:end; gap:10px; margin:0 0 15px; }
+.archive-date-controls[hidden] { display:none !important; }
+.archive-date-controls > div { min-width:160px; }
+.archive-date-controls label { margin-bottom:5px; }
+.archive-date-controls input { padding:9px; }
+.archive-date-controls button { padding:9px 12px; }
+.pagination { display:flex; align-items:center; flex-wrap:wrap; gap:7px; margin-top:15px; }
+.pagination button { padding:8px 12px; }
+.pagination button:disabled { opacity:.45; cursor:default; }
+.pagination .page-status { color:var(--muted); font-size:12px; margin:0 5px; }
+.alert-title-button { display:inline; padding:0; margin:0; border:0; border-radius:0; background:transparent; color:var(--navy); font:inherit; font-weight:bold; text-align:left; text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:3px; cursor:pointer; }
+.alert-title-button:hover { color:var(--blue); }
+.subscribe { background:var(--navy); color:white; border-radius:9px; padding:24px; }
+.subscribe h2 { color:white; }
+.subscribe p { color:#d1deea; font-size:14px; }
+.subscribe-form { display:flex; gap:9px; max-width:600px; }
+.subscribe-form input { flex:1; }
+.subscribe-form button { background:#4b91bd; color:white; }
+.note { font-size:11px; color:#d1deea; margin-top:12px; }
+footer { padding:20px; color:var(--muted); font-size:12px; }
+@media(max-width:650px) { .stats { grid-template-columns:1fr 1fr; } .filters { grid-template-columns:1fr; } .subscribe-form { flex-direction:column; } #map { height:300px; } header h1 { font-size:22px; } }
+</style>
+</head>
+<body>
+<header><div class="header-inner">
+  <h1><button type="button" id="siteTitleReset" class="site-title-reset" title="Reset filters and return to active alerts">IPAWS ALERT MONITORING SERVICE</button></h1>
+  <p>Monitoring FEMA IPAWS and NWS for public alerts</p>
+  <span class="status">● DASHBOARD PREVIEW</span>
+</div></header>
+<main>
+  <div class="stats">
+    <div class="stat"><strong id="activeCount">0</strong><span>Active alerts</span></div>
+    <div class="stat"><strong id="archiveCount">0</strong><span>Archived alerts (last 72 hours)</span></div>
+  </div>
+  <section class="panel">
+    <div class="panel-heading"><h2>Filter alerts</h2><button type="button" id="resetFilters">Reset filters</button></div>
+    <div class="filters">
+      <div><label for="stateFilter">STATE</label><select id="stateFilter"><option value="">All states</option></select></div>
+      <div><label for="countyFilter">COUNTY</label><select id="countyFilter"><option value="">All counties</option></select></div>
+      <div><label for="typeFilter">ALERT CATEGORY</label><select id="typeFilter"><option value="">All categories</option><option value="WEA">WEA</option><option value="EAS">EAS</option><option value="NWS">NWS</option></select></div>
+      <div><label for="eventFilter">EVENT TYPE</label><select id="eventFilter"><option value="">All event types</option></select></div>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>National alert map</h2>
+    <div id="map"></div>
+    <div class="map-legend" id="mapLegend" aria-label="Map alert category legend"></div>
+    <p class="meta" id="mapNote">Alert-provided shapes are shown when available. Otherwise, the map uses county or state boundaries when the location can be reliably identified.</p>
+  </section>
+  <section class="panel">
+    <h2>Alert activity</h2>
+    <div class="tabs"><button id="activeTab" class="selected">Active alerts</button><button id="archiveTab">Archived alerts</button></div>
+    <div class="activity-controls"><label class="priority-controls" id="priorityControl"><input type="checkbox" id="showAllActive"> Show all active alerts, including advisories and tests</label><label class="priority-controls"><input type="checkbox" id="hideWeather"> Hide NWS weather alerts</label></div>
+    <div class="archive-date-controls" id="archiveDateControls" hidden>
+      <div><label for="archiveFrom">FROM ISSUE DATE</label><input type="date" id="archiveFrom"></div>
+      <div><label for="archiveTo">THROUGH ISSUE DATE</label><input type="date" id="archiveTo"></div>
+      <button type="button" id="clearArchiveDates">Clear dates</button>
+      <p class="meta" id="archiveDateNote">Choose a date range to search older archived alerts. Without dates, the dashboard shows the most recently loaded records.</p>
+    </div>
+    <div id="alertList"></div>
+    <div class="pagination" id="activePagination" hidden aria-label="Active alert pages"></div>
+  </section>
+  <section class="subscribe">
+    <h2>Get email alerts</h2>
+    <p>Sign up for customized emergency alert notifications by state, county, and alert type.</p>
+    <form class="subscribe-form" id="subscribeForm"><input type="email" placeholder="Enter your email address" required><button type="submit">Sign up</button></form>
+    <p class="note">Subscription registration is not yet connected. This feature will be activated in a later development stage.</p>
+  </section>
+</main>
+<footer>Independent public-information project. Not affiliated with FEMA or any government agency. Always follow official emergency instructions.</footer>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@photostructure/tz-lookup@11.8.0/tz.js"></script>
+<script>
+const SUPABASE_URL = "https://fpaoeshrqmppbmgahgix.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_MaRcElxYWOIVPV3xSBXJWg_R8wWcB9G";
 
-Fetches CAP alerts from the FEMA EAS and FEMA PublicWEA recent feeds and
-upserts them into the public.alerts Supabase table.
+const states = [
+["AL","Alabama"],["AK","Alaska"],["AZ","Arizona"],["AR","Arkansas"],["CA","California"],["CO","Colorado"],["CT","Connecticut"],["DE","Delaware"],
+["FL","Florida"],["GA","Georgia"],["HI","Hawaii"],["ID","Idaho"],["IL","Illinois"],["IN","Indiana"],["IA","Iowa"],["KS","Kansas"],
+["KY","Kentucky"],["LA","Louisiana"],["ME","Maine"],["MD","Maryland"],["MA","Massachusetts"],["MI","Michigan"],["MN","Minnesota"],["MS","Mississippi"],
+["MO","Missouri"],["MT","Montana"],["NE","Nebraska"],["NV","Nevada"],["NH","New Hampshire"],["NJ","New Jersey"],["NM","New Mexico"],["NY","New York"],
+["NC","North Carolina"],["ND","North Dakota"],["OH","Ohio"],["OK","Oklahoma"],["OR","Oregon"],["PA","Pennsylvania"],["RI","Rhode Island"],["SC","South Carolina"],
+["SD","South Dakota"],["TN","Tennessee"],["TX","Texas"],["UT","Utah"],["VT","Vermont"],["VA","Virginia"],["WA","Washington"],["WV","West Virginia"],
+["WI","Wisconsin"],["WY","Wyoming"]
+];
+const stateFipsToPostal = {
+"01":"AL","02":"AK","04":"AZ","05":"AR","06":"CA","08":"CO","09":"CT","10":"DE","12":"FL","13":"GA","15":"HI","16":"ID","17":"IL","18":"IN","19":"IA","20":"KS","21":"KY","22":"LA","23":"ME","24":"MD","25":"MA","26":"MI","27":"MN","28":"MS","29":"MO","30":"MT","31":"NE","32":"NV","33":"NH","34":"NJ","35":"NM","36":"NY","37":"NC","38":"ND","39":"OH","40":"OK","41":"OR","42":"PA","44":"RI","45":"SC","46":"SD","47":"TN","48":"TX","49":"UT","50":"VT","51":"VA","53":"WA","54":"WV","55":"WI","56":"WY"
+};
+const statePostalToFips = Object.fromEntries(Object.entries(stateFipsToPostal).map(([fips,postal])=>[postal,fips]));
+const typeColors = { WEA:"#c04435", EAS:"#28618a", NWS:"#26816f", OTHER:"#6b55a3" };
+const categoryOrder = ["WEA","EAS","NWS"];
+let alerts = [];
+let recentAlerts = [];
+const archiveCache = new Map();
+let view = "active";
+let activePage = 1;
+const ACTIVE_PAGE_SIZE = 15;
+let countyGeoJSONPromise = null;
+let stateGeoJSONPromise = null;
+let countyCatalog = [];
+const zoomTargets = new Map();
+const stateFilter = document.getElementById("stateFilter");
+const countyFilter = document.getElementById("countyFilter");
+const typeFilter = document.getElementById("typeFilter");
+const eventFilter = document.getElementById("eventFilter");
+const mapLegend = document.getElementById("mapLegend");
+const alertList = document.getElementById("alertList");
+const statusBadge = document.querySelector(".status");
+const mapNote = document.getElementById("mapNote");
+const showAllActive = document.getElementById("showAllActive");
+const hideWeather = document.getElementById("hideWeather");
+const archiveFrom = document.getElementById("archiveFrom");
+const archiveTo = document.getElementById("archiveTo");
+const archiveDateControls = document.getElementById("archiveDateControls");
+const activePagination = document.getElementById("activePagination");
 
-This script is intentionally separate from the existing GlobalEAS/email
-monitor. It does not contact GlobalEAS and does not send email.
+states.forEach(([code,name]) => { const option=document.createElement("option"); option.value=code; option.textContent=name; stateFilter.appendChild(option); });
+const map = L.map("map").setView([39.5,-98.35],4);
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+const shapeLayer = L.layerGroup().addTo(map);
+const markerLayer = L.layerGroup().addTo(map);
+const boundaryLayer = L.layerGroup().addTo(map);
 
-Required environment variables:
-  SUPABASE_URL
-  SUPABASE_SECRET_KEY
-
-Optional environment variables:
-  FEMA_EAS_ENABLED=true
-  FEMA_EAS_BASE_URL=https://apps.fema.gov/IPAWSOPEN_EAS_SERVICE/rest/eas/recent/
-  FEMA_EAS_LOOKBACK_MINUTES=25
-  FEMA_WEA_ENABLED=true
-  FEMA_WEA_BASE_URL=https://apps.fema.gov/IPAWSOPEN_EAS_SERVICE/rest/PublicWEA/recent/
-  FEMA_WEA_LOOKBACK_MINUTES=25
-  REQUEST_TIMEOUT=30
-  USER_AGENT=FEMA-IPAWS-Public-Alert-Publisher/1.0
-  LOG_LEVEL=INFO
-"""
-
-import json
-import logging
-import os
-import re
-import time
-import urllib.error
-import urllib.request
-import xml.etree.ElementTree as ET
-
-from datetime import datetime, timedelta, timezone
-from urllib.parse import quote
-
-
-# ---------------------------------------------------------------------
-# Configuration
-# ---------------------------------------------------------------------
-
-SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
-SUPABASE_SECRET_KEY = os.getenv("SUPABASE_SECRET_KEY", "").strip()
-
-FEMA_EAS_ENABLED = os.getenv("FEMA_EAS_ENABLED", "true").lower() in {
-    "1", "true", "yes"
+function asArray(value) {
+  if (value == null || value === "") return [];
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string") { const t=value.trim(); if(!t)return[]; try { const p=JSON.parse(t); return Array.isArray(p)?p:[p]; } catch(_) { return [value]; } }
+  return [value];
 }
-FEMA_EAS_BASE_URL = os.getenv(
-    "FEMA_EAS_BASE_URL",
-    "https://apps.fema.gov/IPAWSOPEN_EAS_SERVICE/rest/eas/recent/",
-).strip()
-FEMA_EAS_LOOKBACK_MINUTES = int(
-    os.getenv("FEMA_EAS_LOOKBACK_MINUTES", "25")
-)
-
-FEMA_WEA_ENABLED = os.getenv("FEMA_WEA_ENABLED", "true").lower() in {
-    "1", "true", "yes"
+function normalizeStateValues(row) {
+  const found=new Set();
+  String(row.state_code||"").split(/[,\s;]+/).forEach(code=>{ const p=stateFipsToPostal[code.trim().padStart(2,"0")]; if(p)found.add(p); });
+  String(row.state||"").split(/[;,]+/).forEach(part=>{ const c=part.trim().toUpperCase(); const m=states.find(([code,name])=>code===c||name.toUpperCase()===c); if(m)found.add(m[0]); });
+  // Also recognize state abbreviations embedded in NWS UGC zone identifiers.
+  String(row.county_code||"").toUpperCase().match(/\b[A-Z]{2}Z\d{3}\b/g)?.forEach(code=>{ const m=states.find(([postal])=>postal===code.slice(0,2)); if(m)found.add(m[0]); });
+  return [...found];
 }
-FEMA_WEA_BASE_URL = os.getenv(
-    "FEMA_WEA_BASE_URL",
-    "https://apps.fema.gov/IPAWSOPEN_EAS_SERVICE/rest/PublicWEA/recent/",
-).strip()
-FEMA_WEA_LOOKBACK_MINUTES = int(
-    os.getenv("FEMA_WEA_LOOKBACK_MINUTES", "25")
-)
-
-REQUEST_TIMEOUT = int(os.getenv("REQUEST_TIMEOUT", "30"))
-USER_AGENT = os.getenv(
-    "USER_AGENT", "FEMA-IPAWS-Public-Alert-Publisher/1.0"
-)
-LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
-SUPABASE_TABLE = "alerts"
-UPSERT_BATCH_SIZE = 100
-
-US_STATE_FIPS = {
-    "01": "Alabama", "02": "Alaska", "04": "Arizona",
-    "05": "Arkansas", "06": "California", "08": "Colorado",
-    "09": "Connecticut", "10": "Delaware", "12": "Florida",
-    "13": "Georgia", "15": "Hawaii", "16": "Idaho",
-    "17": "Illinois", "18": "Indiana", "19": "Iowa",
-    "20": "Kansas", "21": "Kentucky", "22": "Louisiana",
-    "23": "Maine", "24": "Maryland", "25": "Massachusetts",
-    "26": "Michigan", "27": "Minnesota", "28": "Mississippi",
-    "29": "Missouri", "30": "Montana", "31": "Nebraska",
-    "32": "Nevada", "33": "New Hampshire", "34": "New Jersey",
-    "35": "New Mexico", "36": "New York", "37": "North Carolina",
-    "38": "North Dakota", "39": "Ohio", "40": "Oklahoma",
-    "41": "Oregon", "42": "Pennsylvania", "44": "Rhode Island",
-    "45": "South Carolina", "46": "South Dakota", "47": "Tennessee",
-    "48": "Texas", "49": "Utah", "50": "Vermont",
-    "51": "Virginia", "53": "Washington", "54": "West Virginia",
-    "55": "Wisconsin", "56": "Wyoming",
+function normalizeType(row) {
+  const source=String(row.source||"").toUpperCase();
+  const raw=String(row.alert_type||"").trim().toUpperCase();
+  // The category is the dissemination/originating service, not CAP event codes such as CEM or RWT.
+  if(source.includes("NWS")||raw==="NWS")return "NWS";
+  if(source.includes("PUBLICWEA")||source.includes("FEMA WEA")||raw==="WEA")return "WEA";
+  if(source.includes("FEMA EAS")||source==="EAS"||raw==="EAS"||raw==="CEM"||raw==="RWT")return "EAS";
+  if(source.includes("WEA"))return "WEA";
+  return "OTHER";
+}
+function cleanEventLabel(value) {
+  return String(value||"").replace(/\s*\(IPAWSv\d+(?:\.\d+)*\)\s*/gi," ").replace(/\s+/g," ").trim();
+}
+function formatUtcDate(value) {
+  if(!value)return "Unavailable";
+  const date=new Date(value);
+  if(Number.isNaN(date.getTime()))return "Unavailable";
+  return new Intl.DateTimeFormat("en-US",{timeZone:"UTC",year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"}).format(date);
+}
+function stateFallbackTimeZones(row) {
+  // Only states wholly within one time zone are included. Split-zone states
+  // rely on alert coordinates instead of a potentially misleading guess.
+  const map={
+    AL:"America/Chicago",AR:"America/Chicago",CA:"America/Los_Angeles",
+    CO:"America/Denver",CT:"America/New_York",DE:"America/New_York",GA:"America/New_York",
+    HI:"Pacific/Honolulu",IL:"America/Chicago",IA:"America/Chicago",LA:"America/Chicago",
+    ME:"America/New_York",MD:"America/New_York",MA:"America/New_York",MN:"America/Chicago",
+    MS:"America/Chicago",MO:"America/Chicago",MT:"America/Denver",
+    NH:"America/New_York",NJ:"America/New_York",NM:"America/Denver",NY:"America/New_York",
+    NC:"America/New_York",OH:"America/New_York",OK:"America/Chicago",PA:"America/New_York",
+    RI:"America/New_York",SC:"America/New_York",UT:"America/Denver",VT:"America/New_York",
+    VA:"America/New_York",WA:"America/Los_Angeles",WV:"America/New_York",WI:"America/Chicago",
+    WY:"America/Denver"
+  };
+  return [...new Set((row.stateCodes||[]).map(code=>map[code]).filter(Boolean))];
+}
+function alertTimeZones(alert) {
+  const zones=new Set();
+  const addPoint=(lat,lng)=>{
+    if(!Number.isFinite(lat)||!Number.isFinite(lng))return;
+    try{if(typeof tzlookup==="function")zones.add(tzlookup(lat,lng));}catch(_){ }
+  };
+  const geometry=getAlertGeometry(alert);
+  geometry.polygons.forEach(points=>{
+    if(!points.length)return;
+    const center=points.reduce((sum,p)=>[sum[0]+p[0]/points.length,sum[1]+p[1]/points.length],[0,0]);
+    addPoint(center[0],center[1]);
+    // Sample vertices as well, so one alert polygon crossing a time-zone
+    // boundary can expose more than the centroid's single zone.
+    const stride=Math.max(1,Math.floor(points.length/8));
+    for(let i=0;i<points.length;i+=stride)addPoint(points[i][0],points[i][1]);
+  });
+  geometry.circles.forEach(circle=>addPoint(circle.center[0],circle.center[1]));
+  if(!zones.size){
+    const location=alert.geocode?.coordinate_location||{};
+    if(location.latitude&&location.longitude)addPoint(Number(location.latitude),Number(location.longitude));
+  }
+  if(!zones.size)return stateFallbackTimeZones(alert);
+  return [...zones];
+}
+function formatAlertTime(value,alert) {
+  if(!value)return "Unavailable";
+  const date=new Date(value);
+  if(Number.isNaN(date.getTime()))return "Unavailable";
+  const zones=alertTimeZones(alert);
+  const lines=[];
+  if(zones.length){
+    zones.forEach(zone=>{
+      try{
+        const local=new Intl.DateTimeFormat("en-US",{timeZone:zone,year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"}).format(date);
+        lines.push((zones.length>1?zone+": ":"")+local);
+      }catch(_){ }
+    });
+  }
+  if(!lines.length)lines.push("Local time zone unavailable");
+  lines.push("UTC: "+formatUtcDate(value));
+  return lines.join("\n");
+}
+function alertStatusLabel(alert) {
+  const status=String(alert.status||"").toLowerCase();
+  if(status==="cancelled")return "Cancelled";
+  if(status==="updated")return "Superseded by update";
+  if(status==="expired")return "Expired";
+  return alert.active?"Active":"Archived";
+}
+function isActive(row) { if(String(row.status||"active").toLowerCase()!=="active")return false; if(row.expires_at){const d=new Date(row.expires_at);if(!Number.isNaN(d.getTime())&&d.getTime()<=Date.now())return false;} return true; }
+function countyFipsFromRow(row){
+  const codes=new Set();
+  const add=value=>{const digits=String(value||"").replace(/\D/g,"");if(digits.length===6&&digits.startsWith("0")){const code=digits.slice(1);if(stateFipsToPostal[code.slice(0,2)])codes.add(code);}else if(digits.length===5&&stateFipsToPostal[digits.slice(0,2)])codes.add(digits);};
+  String(row.county_code||"").split(/[,;\s]+/).forEach(add);
+  const items=row.geocode?.items||[];
+  (Array.isArray(items)?items:[items]).forEach(item=>{if(item&&typeof item==="object"&&/same|fips/i.test(String(item.valueName||"")))add(item.value);});
+  return [...codes];
+}
+function capWalk(node, visit){
+  if(Array.isArray(node)){node.forEach(item=>capWalk(item,visit));return;}
+  if(!node||typeof node!=="object")return;
+  Object.entries(node).forEach(([key,value])=>{visit(key,value,node);capWalk(value,visit);});
+}
+function capScalar(value){
+  if(typeof value==="string"||typeof value==="number")return String(value).trim();
+  if(Array.isArray(value))return value.map(capScalar).filter(Boolean).join(", ");
+  if(value&&typeof value==="object")return capScalar(value["#text"]??value.value??"");
+  return "";
+}
+function capBlockChannels(row){
+  const found=[];
+  const add=value=>{
+    const values=Array.isArray(value)?value:[value];
+    values.forEach(item=>{
+      const channel=capScalar(item).toUpperCase();
+      if(channel)found.push(channel);
+    });
+  };
+  const saved=row.geocode?.blockchannel??row.geocode?.blockChannel;
+  if(saved)add(saved);
+  // FEMA CAP XML commonly represents this as a parameter/valueName pair.
+  // NWS JSON exposes the same CAP parameter as properties.parameters.BLOCKCHANNEL.
+  capWalk(row.raw_cap||{},(key,value,node)=>{
+    const normalized=String(key).toLowerCase();
+    if(normalized==="blockchannel")add(value);
+    if(normalized==="valuename"&&String(capScalar(value)).toUpperCase()==="BLOCKCHANNEL"){
+      add(node.value??node["#text"]??"");
+    }
+  });
+  return [...new Set(found)];
+}
+function capInfoSenderName(row){
+  const found=[];
+  capWalk(row.raw_cap||{},(key,value)=>{
+    if(String(key).toLowerCase()==="sendername"){
+      const name=capScalar(value);if(name)found.push(name);
+    }
+  });
+  // Prefer the first human-readable CAP senderName, whether the record is
+  // FEMA XML (info/senderName) or an NWS feature (properties.senderName).
+  return found.find(name=>!/@/.test(name))||found[0]||"";
+}
+function prepareAlert(row) {
+  const stateCodes=normalizeStateValues(row);
+  const stateNames=stateCodes.map(code=>states.find(([abbr])=>abbr===code)?.[1]).filter(Boolean);
+  const rawArea=String(row.area_description||"").trim();
+  const genericArea=/^(affectedarea|affected area|unknown|location unavailable|unspecified|area)$/i.test(rawArea);
+  const coordinateLocation=row.geocode?.coordinate_location||{};
+  const localityParts=[];
+  if(coordinateLocation.city)localityParts.push(coordinateLocation.city);
+  if(coordinateLocation.county)localityParts.push(coordinateLocation.county+" County");
+  if(coordinateLocation.state)localityParts.push(coordinateLocation.state);
+  const countyNames=countyFipsFromRow(row).map(code=>countyCatalog.find(c=>c.fips===code)?.name+" County").filter(value=>value&&value!=="undefined County");
+  const codeLocation=[...new Set(countyNames)].join(", ");
+  const fallbackParts=[row.county,row.state].filter(value=>value&&!/^(affectedarea|affected area|unknown|location unavailable|unspecified|area)$/i.test(String(value).trim()));
+  let place=(!genericArea?rawArea:"")||([codeLocation,...stateNames].filter(Boolean).join(", "))||localityParts.join(", ")||fallbackParts.join(", ");
+  // NWS zone names such as "Central Highlands" are useful, but need a state
+  // so visitors unfamiliar with the region can place them.
+  if(place&&stateNames.length&&!stateNames.some(name=>place.toLowerCase().includes(name.toLowerCase()))){
+    place += ", "+stateNames.join(", ");
+  }
+  if(!place&&stateNames.length)place=stateNames.join(", ");
+  const a={...row,stateCodes,state:stateCodes.length===1?stateCodes[0]:"",county:row.county||"",sender:capInfoSenderName(row)||row.sender||"",blockChannels:capBlockChannels(row),type:normalizeType(row),event:row.headline||row.event||row.event_code||"Emergency Alert",eventName:cleanEventLabel(row.event||row.event_code||"Unspecified event"),eventCode:cleanEventLabel(row.event_code||""),eventKey:(row.event_code||"NO_CODE")+"::"+(row.event||"Unspecified event"),active:isActive(row),time:formatAlertTime(row.issued_at,row),place};
+  a.priority=isPriorityAlert(a); return a;
+}
+function isTestAlert(a) {
+  const text=[a.event,a.eventName,a.eventCode,a.headline].filter(Boolean).join(" ").toLowerCase();
+  return /\b(test|rwt|required weekly test|monthly test)\b/.test(text) || a.type === "RWT";
+}
+function isPriorityAlert(a) {
+  // FEMA IPAWS messages are intentionally retained in the default view,
+  // including FEMA advisories, tests, and lower-priority messages.
+  if (String(a.source || "").toUpperCase().includes("FEMA")) return true;
+  const text=[a.event,a.eventName,a.eventCode,a.headline,a.description].filter(Boolean).join(" ").toLowerCase();
+  if(/\b(test|rwt|required weekly test|monthly test)\b/.test(text)||a.type==="RWT")return false;
+  // Routine advisories and special statements are deliberately excluded from the default active view.
+  if(/\b(advisory|special weather statement|gale warning|lake wind advisory|small craft)\b/.test(text))return false;
+  return /(tornado|severe thunderstorm|flash flood|flood warning|flood watch|winter storm|blizzard|ice storm|snow squall|hurricane|tropical storm|storm surge|tsunami|extreme wind|high wind warning|extreme cold|hard freeze|freeze warning|avalanche|red flag warning|fire warning|evacuation|shelter in place|civil emergency|chemical emergency|radiological|hazardous materials| dam break|dam failure|earthquake|volcano|tsunami|child abduction|amber alert|law enforcement|immediate evacuation|extreme heat warning)/.test(text);
+}
+function updateCounts(){
+  const now=Date.now(),cutoff=now-72*60*60*1000;
+  document.getElementById("activeCount").textContent=alerts.filter(a=>a.active).length;
+  // The archive statistic counts records whose expiration/archive timestamp falls in the last 72 hours.
+  document.getElementById("archiveCount").textContent=alerts.filter(a=>{
+    if(a.active)return false;
+    const stamp=a.expires_at||a.updated_at||a.issued_at;
+    const t=stamp?new Date(stamp).getTime():NaN;
+    return Number.isFinite(t)&&t>=cutoff&&t<=now;
+  }).length;
+}
+function countyFeatureId(feature){
+  const raw=String(feature.id||feature.properties?.GEO_ID||feature.properties?.GEOID||"").replace(/^US/,"");
+  return raw.replace(/\D/g,"").padStart(5,"0").slice(-5);
+}
+async function updateCounties(){
+  const selectedState=stateFilter.value,previous=countyFilter.value;
+  countyFilter.innerHTML='<option value="">All counties</option>';
+  try{
+    const data=await loadCountyGeoJSON();
+    countyCatalog=data.features.map(feature=>{
+      const fips=countyFeatureId(feature),stateFips=String(feature.properties?.STATE||fips.slice(0,2)).padStart(2,"0");
+      const state=stateFipsToPostal[stateFips];
+      const stateName=states.find(([code])=>code===state)?.[1]||"";
+      return {fips,name:String(feature.properties?.NAME||"County"),stateFips,state,stateName};
+    }).filter(c=>c.fips.length===5&&c.state&&(!selectedState||c.state===selectedState))
+      .sort((a,b)=>a.stateName.localeCompare(b.stateName)||a.name.localeCompare(b.name));
+    countyCatalog.forEach(c=>{const o=document.createElement("option");o.value=c.fips;o.textContent=c.name+", "+c.stateName;countyFilter.appendChild(o);});
+    if(countyCatalog.some(c=>c.fips===previous))countyFilter.value=previous;
+  }catch(error){
+    console.warn("Could not load the national county list:",error);
+    countyFilter.innerHTML='<option value="">County list unavailable</option>';
+  }
+}
+function countyMatchesAlert(alert,selectedFips){
+  if(!selectedFips)return true;
+  if(countyFipsList(alert).includes(selectedFips))return true;
+  const county=countyCatalog.find(c=>c.fips===selectedFips);
+  if(!county)return false;
+  return alert.stateCodes.includes(county.state)&&countyNameCandidates(alert).includes(county.name.toLowerCase());
+}
+function isWeatherAlert(a){
+  const text=[a.event,a.eventName,a.eventCode,a.headline,a.description].filter(Boolean).join(" ").toLowerCase();
+  return /\b(weather|tornado|thunderstorm|flash flood|flood|winter storm|blizzard|snow|sleet|ice storm|freezing rain|freezing drizzle|hurricane|tropical storm|storm surge|wind|wind chill|heat advisory|heat warning|extreme heat|cold warning|extreme cold|freeze|frost|fog|dense smoke|dust storm|dust advisory|marine|small craft|gale|high surf|rip current|coastal flood|lake effect|red flag|fire weather|avalanche|waterspout|heavy rain|heavy rainfall|precipitation)\b/.test(text);
+}
+function getViewAlerts(){return alerts.filter(a=>view==="active"?a.active:!a.active).filter(a=>view!=="active"||showAllActive.checked||a.priority).filter(a=>!hideWeather.checked||a.type!=="NWS"||!isWeatherAlert(a));}
+function updateTypeFilters(){
+  const selectedType=typeFilter.value;
+  const base=getViewAlerts().filter(a=>!stateFilter.value||a.stateCodes.includes(stateFilter.value)).filter(a=>countyMatchesAlert(a,countyFilter.value));
+  const validCategories=["WEA","EAS","NWS"];
+  typeFilter.innerHTML='<option value="">All categories</option>';
+  validCategories.forEach(c=>{const o=document.createElement("option");o.value=c;o.textContent=c==="OTHER"?"Other / unclassified":c;typeFilter.appendChild(o);});
+  typeFilter.value=validCategories.includes(selectedType)?selectedType:"";
+  const selectedEvent=eventFilter.value,events=new Map();
+  base.forEach(a=>{if(!events.has(a.eventKey)){const label=cleanEventLabel(a.eventName);events.set(a.eventKey,label);}});
+  eventFilter.innerHTML='<option value="">All event types</option>';
+  [...events.entries()].sort((a,b)=>a[1].localeCompare(b[1])).forEach(([key,label])=>{const o=document.createElement("option");o.value=key;o.textContent=label;eventFilter.appendChild(o);});
+  if(events.has(selectedEvent))eventFilter.value=selectedEvent;else eventFilter.value="";
+}
+function renderMapLegend(results){mapLegend.innerHTML="";const cats=[...new Set(results.map(a=>a.type))].sort((a,b)=>categoryOrder.indexOf(a)-categoryOrder.indexOf(b));cats.forEach(c=>{const item=document.createElement("span");item.className="legend-item";const dot=document.createElement("i");dot.className="legend-dot";dot.style.background=typeColors[c]||typeColors.OTHER;item.appendChild(dot);item.appendChild(document.createTextNode(c==="OTHER"?"Other / unclassified":c));mapLegend.appendChild(item);});if(!cats.length){const e=document.createElement("span");e.textContent="No alert categories to display";mapLegend.appendChild(e);}const outline=document.createElement("span");outline.className="legend-item";const sample=document.createElement("i");sample.className="legend-outline";outline.appendChild(sample);outline.appendChild(document.createTextNode("County/state boundary (location only)"));mapLegend.appendChild(outline);}
+function filteredAlerts(){
+  let results=getViewAlerts().filter(a=>(!stateFilter.value||a.stateCodes.includes(stateFilter.value))&&countyMatchesAlert(a,countyFilter.value)&&(!typeFilter.value||a.type===typeFilter.value)&&(!eventFilter.value||a.eventKey===eventFilter.value));
+  if(view==="archive"){
+    const from=archiveFrom.value?new Date(archiveFrom.value+"T00:00:00"):null;
+    const to=archiveTo.value?new Date(archiveTo.value+"T23:59:59.999"):null;
+    results=results.filter(a=>{
+      const issued=a.issued_at?new Date(a.issued_at):null;
+      if(!issued||Number.isNaN(issued.getTime()))return !from&&!to;
+      return (!from||issued>=from)&&(!to||issued<=to);
+    });
+  }
+  return results.sort((a,b)=>new Date(b.issued_at||0)-new Date(a.issued_at||0));
+}
+function addTextElement(parent,tag,text,className){const e=document.createElement(tag);e.textContent=text;if(className)e.className=className;parent.appendChild(e);return e;}
+function popupFor(alert){const p=document.createElement("div");p.className="map-popup";addTextElement(p,"h3",alert.event);addTextElement(p,"p",alert.place||"Location description unavailable");addTextElement(p,"p",alert.type+" · "+alertStatusLabel(alert),"popup-type");addTextElement(p,"p","Issued:\n"+formatAlertTime(alert.issued_at,alert));addTextElement(p,"p","Expires:\n"+formatAlertTime(alert.expires_at,alert));if(["cancelled","updated"].includes(String(alert.status||"").toLowerCase()))addTextElement(p,"p",(alert.status==="cancelled"?"Cancelled":"Superseded")+" at:\n"+formatAlertTime(alert.updated_at,alert));return p;}
+function addAlertPopup(layer,alert,latlng,color){L.circleMarker(latlng,{radius:6,color:"#fff",weight:2,fillColor:color,fillOpacity:.95}).bindPopup(popupFor(alert)).addTo(layer);}
+function parseCapPoint(text){if(typeof text!=="string")return null;const p=text.trim().split(",");if(p.length!==2)return null;const lat=Number(p[0].trim()),lng=Number(p[1].trim());if(!Number.isFinite(lat)||!Number.isFinite(lng)||lat< -90||lat>90||lng< -180||lng>180)return null;return[lat,lng];}
+function getAlertGeometry(alert){const polygons=[],circles=[];asArray(alert.polygon).forEach(raw=>{if(typeof raw!=="string")return;const pts=raw.trim().split(/\s+/).map(parseCapPoint).filter(Boolean);if(pts.length>=3)polygons.push(pts);});asArray(alert.circle).forEach(raw=>{if(typeof raw!=="string")return;const p=raw.trim().split(/\s+/);if(p.length!==2)return;const center=parseCapPoint(p[0]),radius=Number(p[1]);if(center&&Number.isFinite(radius)&&radius>0)circles.push({center,radiusMeters:radius});});return{polygons,circles};}
+function alertKey(alert){return String(alert.cap_identifier||alert.id||alert.event);}
+function mergeBounds(current,next){if(!next||!next.isValid())return current||null;if(!current)return L.latLngBounds(next.getSouthWest(),next.getNorthEast());return current.extend(next);}
+function zoomToAlert(alert){
+  const bounds=zoomTargets.get(alertKey(alert));
+  if(bounds&&bounds.isValid()){map.fitBounds(bounds.pad(.18),{maxZoom:9,animate:true});return;}
+  mapNote.textContent="No mappable location is available for this alert.";
 }
 
-logging.basicConfig(
-    level=getattr(logging, LOG_LEVEL, logging.INFO),
-    format="%(asctime)s %(levelname)s: %(message)s",
-)
-log = logging.getLogger("fema-public-alert-publisher")
 
-
-# ---------------------------------------------------------------------
-# XML and CAP helpers
-# ---------------------------------------------------------------------
-
-def local_name(tag):
-    return tag.rsplit("}", 1)[-1].lower()
-
-
-def children(element, name):
-    return [child for child in list(element)
-            if local_name(child.tag) == name.lower()]
-
-
-def first_text(element, name, default=""):
-    found = children(element, name)
-    if not found:
-        return default
-    return " ".join("".join(found[0].itertext()).split())
-
-
-def all_text(element, name):
-    return [
-        " ".join("".join(node.itertext()).split())
-        for node in children(element, name)
-    ]
-
-
-def parse_dt(value):
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(
-            value.strip().replace("Z", "+00:00")
-        )
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
-        return parsed.astimezone(timezone.utc)
-    except ValueError:
-        return None
-
-
-def iso_or_none(value):
-    parsed = parse_dt(value)
-    return parsed.isoformat() if parsed else None
-
-
-def xml_to_json(element):
-    """Convert an XML element to a JSON-compatible structure."""
-    result = {}
-
-    for key, value in element.attrib.items():
-        result[f"@{key}"] = value
-
-    grouped = {}
-    for child in list(element):
-        key = local_name(child.tag)
-        grouped.setdefault(key, []).append(xml_to_json(child))
-
-    for key, values in grouped.items():
-        result[key] = values[0] if len(values) == 1 else values
-
-    text_value = (element.text or "").strip()
-    if text_value:
-        if result:
-            result["#text"] = text_value
-        else:
-            return text_value
-
-    return result
-
-
-def http_get(url):
-    request = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": USER_AGENT,
-            "Accept": "application/atom+xml, application/xml, text/xml, */*",
-        },
-    )
-    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
-        return response.read()
-
-
-def geocode_state_county(item):
-    value = re.sub(r"\D", "", str(item.get("value", "")))
-    name = str(item.get("valueName", "")).lower()
-
-    # SAME county code: 0 + 2-digit state + 3-digit county.
-    if len(value) == 6 and value.startswith("0"):
-        return value[1:3], value[3:6]
-
-    # Five-digit FIPS/SAME-style state+county code.
-    if len(value) == 5 and ("fips" in name or "same" in name):
-        return value[:2], value[2:5]
-
-    # State-only FIPS code.
-    if len(value) == 2 and ("fips" in name or "same" in name):
-        return value, None
-
-    return None, None
-
-
-def choose_info(root):
-    infos = children(root, "info")
-    if not infos:
-        return None
-    for info in infos:
-        language = first_text(info, "language").lower()
-        if language.startswith("en"):
-            return info
-    return infos[0]
-
-
-def parse_cap(xml_bytes, feed_name):
-    root = ET.fromstring(xml_bytes)
-    if local_name(root.tag) != "alert":
-        root = next(
-            (node for node in root.iter()
-             if local_name(node.tag) == "alert"),
-            None,
-        )
-    if root is None:
-        raise ValueError("FEMA feed item did not contain a CAP alert element.")
-
-    identifier = first_text(root, "identifier")
-    if not identifier:
-        raise ValueError("CAP alert is missing its identifier.")
-
-    sent = first_text(root, "sent")
-    info = choose_info(root)
-
-    event = first_text(info, "event") if info is not None else ""
-    headline = first_text(info, "headline") if info is not None else ""
-    description = first_text(info, "description") if info is not None else ""
-    instruction = first_text(info, "instruction") if info is not None else ""
-    effective = (
-        first_text(info, "effective") or first_text(info, "onset")
-        if info is not None else ""
-    )
-    expires = first_text(info, "expires") if info is not None else ""
-
-    event_codes = []
-    same_codes = []
-    for info_node in children(root, "info"):
-        for code_node in children(info_node, "eventCode"):
-            value_name = first_text(code_node, "valueName")
-            value = first_text(code_node, "value")
-            if value_name or value:
-                event_codes.append({"valueName": value_name, "value": value})
-                if "same" in value_name.lower() and value:
-                    same_codes.append(value.upper())
-
-    for code_node in children(root, "code"):
-        value_name = code_node.attrib.get("valueName", "")
-        value = " ".join("".join(code_node.itertext()).split())
-        if value_name or value:
-            event_codes.append({"valueName": value_name, "value": value})
-            if "same" in value_name.lower() and value:
-                same_codes.append(value.upper())
-
-    known_codes = {
-        "EAN", "EAT", "NIC", "NPT", "RMT", "RWT",
-        "CEM", "LAE", "TOR", "SVR", "FFW",
+// Boundary datasets are loaded only when an alert needs a county/state fallback.
+const COUNTY_GEOJSON_URL="https://raw.githubusercontent.com/plotly/datasets/master/geojson-counties-fips.json";
+const STATE_GEOJSON_URL="https://raw.githubusercontent.com/PublicaMundi/MappingAPI/master/data/geojson/us-states.json";
+async function loadCountyGeoJSON(){if(!countyGeoJSONPromise)countyGeoJSONPromise=fetch(COUNTY_GEOJSON_URL).then(r=>{if(!r.ok)throw new Error("County boundary data unavailable");return r.json();});return countyGeoJSONPromise;}
+async function loadStateGeoJSON(){if(!stateGeoJSONPromise)stateGeoJSONPromise=fetch(STATE_GEOJSON_URL).then(r=>{if(!r.ok)throw new Error("State boundary data unavailable");return r.json();});return stateGeoJSONPromise;}
+function countyFipsList(alert){
+  const raw=String(alert.county_code||"");const codes=new Set();
+  // FEMA county codes are commonly concatenated five-digit state+county FIPS values.
+  const matches=raw.match(/\d{5}/g)||[];matches.forEach(code=>{if(stateFipsToPostal[code.slice(0,2)])codes.add(code);});
+  // Also accept explicit five-digit codes inside geocode.items / geocode.counties.
+  const geo=alert.geocode;if(geo&&typeof geo==="object"){
+    const candidates=[...(Array.isArray(geo.items)?geo.items:[]),...(Array.isArray(geo.counties)?geo.counties:[])];
+    candidates.forEach(item=>{const s=typeof item==="string"?item:JSON.stringify(item);(s.match(/\b\d{5}\b/g)||[]).forEach(code=>{if(stateFipsToPostal[code.slice(0,2)])codes.add(code);});});
+  }
+  // Do not interpret UGC zone codes as county FIPS; those safely fall back to state outlines.
+  return [...codes];
+}
+function addBoundaryFeature(feature,alert,color,kind){const layer=L.geoJSON(feature,{style:{color,weight:kind==="county"?2.2:2.5,dashArray:"6 5",opacity:.95,fillColor:color,fillOpacity:.07}}).addTo(boundaryLayer);layer.bindPopup(popupFor(alert));return layer;}
+function countyNameCandidates(alert){
+  return [...new Set(String(alert.county||"").split(/[;|]/).map(value=>value.replace(/,\s*[A-Z]{2}\s*$/i,"").replace(/\b(county|parish|borough|census area|municipality)\b/gi,"").trim().toLowerCase()).filter(Boolean))];
+}
+async function drawFallbackBoundary(alert,color){
+  const countyCodes=countyFipsList(alert);
+  if(countyCodes.length||alert.county){
+    try{
+      const data=await loadCountyGeoJSON();const wanted=new Set(countyCodes);let count=0;
+      data.features.forEach(feature=>{const id=String(feature.id||feature.properties?.GEO_ID||feature.properties?.GEOID||"").replace(/^US/,"").padStart(5,"0");if(wanted.has(id)){addBoundaryFeature(feature,alert,color,"county");count++;}});
+      // If no FIPS match is available, match the county name only within its known state(s).
+      if(!count){
+        const names=new Set(countyNameCandidates(alert));const stateFips=new Set(alert.stateCodes.map(code=>statePostalToFips[code]).filter(Boolean));
+        if(names.size&&stateFips.size){data.features.forEach(feature=>{const name=String(feature.properties?.NAME||"").trim().toLowerCase();const state=String(feature.properties?.STATE||"").padStart(2,"0");if(names.has(name)&&stateFips.has(state)){addBoundaryFeature(feature,alert,color,"county");count++;}});}
+      }
+      if(count)return{kind:"county",count};
+    }catch(error){console.warn("Could not load county outlines:",error);}
+  }
+  if(alert.stateCodes.length){
+    try{const data=await loadStateGeoJSON();const wanted=new Set(alert.stateCodes);let count=0;data.features.forEach(feature=>{const name=String(feature.properties?.name||feature.properties?.NAME||"").toLowerCase();const state=states.find(([code,label])=>label.toLowerCase()===name);if(state&&wanted.has(state[0])){addBoundaryFeature(feature,alert,color,"state");count++;}});if(count)return{kind:"state",count};}catch(error){console.warn("Could not load state outlines:",error);}
+  }
+  return{kind:"none",count:0};
+}
+async function renderMap(results){
+  shapeLayer.clearLayers();markerLayer.clearLayers();boundaryLayer.clearLayers();zoomTargets.clear();
+  let exactCount=0,countyCount=0,stateCount=0,unmappedCount=0;
+  const fallbackTasks=[];
+  results.forEach(alert=>{
+    const color=typeColors[alert.type]||typeColors.OTHER,geometry=getAlertGeometry(alert);
+    let hasExact=false,bounds=null;
+    geometry.polygons.forEach(points=>{
+      const layer=L.polygon(points,{color,weight:2,opacity:.9,fillColor:color,fillOpacity:.18}).addTo(shapeLayer);
+      layer.bindPopup(popupFor(alert));bounds=mergeBounds(bounds,layer.getBounds());
+      const center=points.reduce((sum,p)=>[sum[0]+p[0]/points.length,sum[1]+p[1]/points.length],[0,0]);
+      addAlertPopup(markerLayer,alert,center,color);hasExact=true;
+    });
+    geometry.circles.forEach(circle=>{
+      const layer=L.circle(circle.center,{radius:circle.radiusMeters,color,weight:2,opacity:.9,fillColor:color,fillOpacity:.18}).addTo(shapeLayer);
+      layer.bindPopup(popupFor(alert));bounds=mergeBounds(bounds,layer.getBounds());
+      addAlertPopup(markerLayer,alert,circle.center,color);hasExact=true;
+    });
+    if(hasExact){exactCount++;zoomTargets.set(alertKey(alert),bounds);}
+    else fallbackTasks.push((async()=>{
+      const countyCodes=countyFipsList(alert);let fallbackBounds=null,kind="none",count=0;
+      if(countyCodes.length||alert.county){
+        try{
+          const data=await loadCountyGeoJSON(),wanted=new Set(countyCodes);
+          const matching=data.features.filter(feature=>wanted.has(countyFeatureId(feature)));
+          let chosen=matching;
+          if(!chosen.length){const names=new Set(countyNameCandidates(alert));const stateFips=new Set(alert.stateCodes.map(code=>statePostalToFips[code]).filter(Boolean));chosen=data.features.filter(feature=>names.has(String(feature.properties?.NAME||"").trim().toLowerCase())&&stateFips.has(String(feature.properties?.STATE||"").padStart(2,"0")));}
+          chosen.forEach(feature=>{const layer=addBoundaryFeature(feature,alert,color,"county");fallbackBounds=mergeBounds(fallbackBounds,layer.getBounds());count++;});
+          if(count)kind="county";
+        }catch(error){console.warn("Could not load county outlines:",error);}
+      }
+      if(!count&&alert.stateCodes.length){
+        try{const data=await loadStateGeoJSON();data.features.forEach(feature=>{const name=String(feature.properties?.name||feature.properties?.NAME||"").toLowerCase();const state=states.find(([code,label])=>label.toLowerCase()===name);if(state&&alert.stateCodes.includes(state[0])){const layer=addBoundaryFeature(feature,alert,color,"state");fallbackBounds=mergeBounds(fallbackBounds,layer.getBounds());count++;}});if(count)kind="state";}catch(error){console.warn("Could not load state outlines:",error);}
+      }
+      if(kind==="county")countyCount++;else if(kind==="state")stateCount++;else unmappedCount++;
+      if(fallbackBounds)zoomTargets.set(alertKey(alert),fallbackBounds);
+    })());
+  });
+  await Promise.all(fallbackTasks);
+  const parts=[];
+  if(exactCount)parts.push(exactCount+" alert(s) with alert-provided polygon/circle geometry");
+  if(countyCount)parts.push(countyCount+" alert(s) shown with county boundary outlines");
+  if(stateCount)parts.push(stateCount+" alert(s) shown with state boundary outlines");
+  if(unmappedCount)parts.push(unmappedCount+" alert(s) could not be mapped from the available location data");
+  mapNote.textContent=results.length?parts.join("; ")+". Dashed outlines identify the county or state mentioned by an alert; they do not represent the alert's precise footprint.":"No alerts match the current filters and selected tab.";
+}
+function renderPagination(total){
+  if(view!=="active"||total<=ACTIVE_PAGE_SIZE){activePagination.hidden=true;activePagination.innerHTML="";return;}
+  const pages=Math.ceil(total/ACTIVE_PAGE_SIZE);
+  activePage=Math.min(Math.max(1,activePage),pages);
+  activePagination.hidden=false;activePagination.innerHTML="";
+  const previous=document.createElement("button");previous.type="button";previous.textContent="Previous";previous.disabled=activePage===1;previous.addEventListener("click",()=>{activePage--;render();});activePagination.appendChild(previous);
+  const status=document.createElement("span");status.className="page-status";status.textContent=`Page ${activePage} of ${pages} · ${total} active alerts`;activePagination.appendChild(status);
+  const next=document.createElement("button");next.type="button";next.textContent="Next";next.disabled=activePage===pages;next.addEventListener("click",()=>{activePage++;render();});activePagination.appendChild(next);
+}
+function render(){
+  updateTypeFilters();
+  const results=filteredAlerts();
+  renderMapLegend(results);
+  alertList.innerHTML="";
+  let listResults=results;
+  if(view==="active"){
+    const pages=Math.max(1,Math.ceil(results.length/ACTIVE_PAGE_SIZE));
+    activePage=Math.min(activePage,pages);
+    const start=(activePage-1)*ACTIVE_PAGE_SIZE;
+    listResults=results.slice(start,start+ACTIVE_PAGE_SIZE);
+  }
+  if(!listResults.length)addTextElement(alertList,"p",alerts.length?"No alerts match these filters.":"No alerts have been received from the database yet.","empty");
+  listResults.forEach(a=>{
+    const card=document.createElement("div");card.className="alert "+a.type+(a.active?"":" expired");
+    const title=addTextElement(card,"h3","","alert-heading");const titleButton=document.createElement("button");titleButton.type="button";titleButton.className="alert-title-button";titleButton.textContent=a.event;titleButton.addEventListener("click",()=>zoomToAlert(a));title.appendChild(titleButton);
+    addTextElement(card,"div",a.place||"Location unavailable","alert-location");
+    const details=document.createElement("div");details.className="alert-details";details.hidden=true;
+    addTextElement(details,"div",(isTestAlert(a)?"TEST · ":"")+a.type+" · "+alertStatusLabel(a),"meta");
+    addTextElement(details,"div","Issued:\n"+formatAlertTime(a.issued_at,a),"meta time-meta");
+    addTextElement(details,"div","Expires:\n"+formatAlertTime(a.expires_at,a),"meta time-meta");
+    if(String(a.status||"").toLowerCase()==="cancelled"){
+      addTextElement(details,"div","This alert was cancelled before its scheduled expiration, or withdrawn by its issuer.","meta");
+      addTextElement(details,"div","Cancelled at:\n"+formatAlertTime(a.updated_at,a),"meta time-meta");
     }
-    if not same_codes:
-        for item in event_codes:
-            value = str(item.get("value", "")).upper()
-            if value in known_codes:
-                same_codes.append(value)
-
-    event_code = next(iter(same_codes), "")
-
-    all_geocodes = []
-    area_descriptions = []
-    polygons = []
-    circles = []
-    areas_json = []
-
-    for info_node in children(root, "info"):
-        for area in children(info_node, "area"):
-            area_desc = first_text(area, "areaDesc")
-            if area_desc and area_desc not in area_descriptions:
-                area_descriptions.append(area_desc)
-
-            area_geocodes = []
-            for geo in children(area, "geocode"):
-                item = {
-                    "valueName": first_text(geo, "valueName"),
-                    "value": first_text(geo, "value"),
-                }
-                area_geocodes.append(item)
-                all_geocodes.append(item)
-
-            area_polygons = all_text(area, "polygon")
-            area_circles = all_text(area, "circle")
-            polygons.extend(area_polygons)
-            circles.extend(area_circles)
-
-            areas_json.append({
-                "areaDesc": area_desc,
-                "geocodes": area_geocodes,
-                "polygons": area_polygons,
-                "circles": area_circles,
-            })
-
-    state_codes = []
-    county_codes = []
-    for item in all_geocodes:
-        state_code, county_code = geocode_state_county(item)
-        if state_code in US_STATE_FIPS:
-            if state_code not in state_codes:
-                state_codes.append(state_code)
-            if county_code and county_code != "000":
-                pair = (state_code, county_code)
-                if pair not in county_codes:
-                    county_codes.append(pair)
-
-    state_names = [US_STATE_FIPS[code] for code in state_codes]
-    # The table has one state/county text field. Keep every recognized
-    # state/county in comma-separated form; the full codes remain in geocode.
-    state_value = ", ".join(state_names)
-    state_code_value = ", ".join(state_codes)
-    county_code_value = ", ".join(
-        f"{state_code}{county_code}" for state_code, county_code in county_codes
-    )
-
-    # Area descriptions are the best source-provided human-readable
-    # geography; retain them all rather than guessing a county name.
-    county_value = "; ".join(area_descriptions)
-
-    if event_code == "RWT":
-        alert_type = "RWT"
-    elif event_code == "CEM":
-        alert_type = "CEM"
-    elif feed_name == "WEA":
-        alert_type = "WEA"
-    elif feed_name == "EAS":
-        alert_type = "EAS"
-    else:
-        alert_type = "OTHER"
-
-    expires_dt = parse_dt(expires)
-    msg_type = first_text(root, "msgType").lower()
-    if msg_type == "cancel":
-        record_status = "cancelled"
-    elif expires_dt and expires_dt <= datetime.now(timezone.utc):
-        record_status = "expired"
-    else:
-        record_status = "active"
-
-    return {
-        "cap_identifier": identifier,
-        "sender": first_text(root, "sender"),
-        "source": f"FEMA {feed_name}",
-        "event": event,
-        "event_code": event_code,
-        "alert_type": alert_type,
-        "headline": headline or event or "Emergency alert",
-        "description": description,
-        "instruction": instruction,
-        "state": state_value,
-        "state_code": state_code_value,
-        "county": county_value,
-        "county_code": county_code_value,
-        "area_description": "; ".join(area_descriptions),
-        "geocode": {
-            "items": all_geocodes,
-            "states": [
-                {"name": US_STATE_FIPS[code], "fips": code}
-                for code in state_codes
-            ],
-            "counties": [
-                {"state_fips": state_code, "county_fips": county_code}
-                for state_code, county_code in county_codes
-            ],
-            "areas": areas_json,
-        },
-        "polygon": polygons,
-        "circle": circles,
-        "issued_at": iso_or_none(sent),
-        "effective_at": iso_or_none(effective),
-        "expires_at": iso_or_none(expires),
-        "status": record_status,
-        "raw_cap": xml_to_json(root),
-        "updated_at": datetime.now(timezone.utc).isoformat(),
+    if(String(a.status||"").toLowerCase()==="updated"){
+      addTextElement(details,"div","This alert was superseded by a newer update. See the newer alert for current information.","meta");
+      addTextElement(details,"div","Superseded at:\n"+formatAlertTime(a.updated_at,a),"meta time-meta");
     }
-
-
-# ---------------------------------------------------------------------
-# FEMA feed retrieval
-# ---------------------------------------------------------------------
-
-def fetch_fema_feed(feed_name, base_url, lookback_minutes):
-    since = datetime.now(timezone.utc) - timedelta(minutes=lookback_minutes)
-    timestamp = since.strftime("%Y-%m-%dT%H:%M:%SZ")
-    feed_url = base_url.rstrip("/") + "/" + quote(timestamp, safe=":-TZ")
-    log.info("Requesting FEMA %s feed since %s.", feed_name, timestamp)
-
-    raw = http_get(feed_url)
-    root = ET.fromstring(raw)
-
-    if local_name(root.tag) == "alert":
-        alert_nodes = [root]
-    else:
-        alert_nodes = [
-            node for node in root.iter()
-            if local_name(node.tag) == "alert"
-        ]
-
-    records = []
-    seen = set()
-    for node in alert_nodes:
-        try:
-            xml_bytes = ET.tostring(
-                node, encoding="utf-8", xml_declaration=True
-            )
-            record = parse_cap(xml_bytes, feed_name)
-            if record["cap_identifier"] not in seen:
-                records.append(record)
-                seen.add(record["cap_identifier"])
-        except Exception:
-            log.exception("Could not parse a CAP alert from FEMA %s.", feed_name)
-
-    log.info("FEMA %s feed returned %d unique CAP alert(s).",
-             feed_name, len(records))
-    return records
-
-
-def fetch_all_fema_alerts():
-    collected = []
-    successes = 0
-    failures = 0
-
-    feeds = []
-    if FEMA_EAS_ENABLED:
-        feeds.append(("EAS", FEMA_EAS_BASE_URL, FEMA_EAS_LOOKBACK_MINUTES))
-    if FEMA_WEA_ENABLED:
-        feeds.append(("WEA", FEMA_WEA_BASE_URL, FEMA_WEA_LOOKBACK_MINUTES))
-
-    if not feeds:
-        raise RuntimeError("Both FEMA feeds are disabled; nothing to publish.")
-
-    for feed_name, base_url, lookback in feeds:
-        try:
-            collected.extend(fetch_fema_feed(feed_name, base_url, lookback))
-            successes += 1
-        except Exception:
-            failures += 1
-            log.exception("FEMA %s feed retrieval failed.", feed_name)
-
-    if successes == 0:
-        raise RuntimeError("All enabled FEMA feeds failed; nothing was published.")
-
-    # Merge duplicate CAP identifiers found in both FEMA feeds.
-    combined = {}
-    for record in collected:
-        cap_id = record["cap_identifier"]
-        if cap_id not in combined:
-            combined[cap_id] = record
-            continue
-
-        existing = combined[cap_id]
-        source_names = list(dict.fromkeys(
-            [part.strip() for part in
-             (existing["source"] + ", " + record["source"]).split(",")]
-        ))
-        existing["source"] = ", ".join(source_names)
-
-        # Prefer the record with more complete CAP content/geography.
-        if (
-            len(json.dumps(record.get("raw_cap", {})))
-            > len(json.dumps(existing.get("raw_cap", {})))
-        ):
-            record["source"] = existing["source"]
-            combined[cap_id] = record
-
-    log.info(
-        "FEMA collection complete: %d retrieved record(s), %d unique "
-        "CAP identifier(s), %d feed failure(s).",
-        len(collected), len(combined), failures,
-    )
-    return list(combined.values())
-
-
-# ---------------------------------------------------------------------
-# Supabase publishing
-# ---------------------------------------------------------------------
-
-def supabase_upsert(records):
-    if not records:
-        log.info("No new FEMA records in the requested lookback window.")
-        return 0
-
-    endpoint = (
-        f"{SUPABASE_URL}/rest/v1/{SUPABASE_TABLE}"
-        "?on_conflict=cap_identifier"
-    )
-
-    headers = {
-        "apikey": SUPABASE_SECRET_KEY,
-        "Authorization": f"Bearer {SUPABASE_SECRET_KEY}",
-        "Content-Type": "application/json",
-        "Prefer": "resolution=merge-duplicates,return=minimal",
-        "User-Agent": USER_AGENT,
+    if(a.blockChannels?.length){
+      const channelLabels={
+        CMAS:"Not sent to Wireless Emergency Alerts (WEA)",
+        EAS:"Not sent to the Emergency Alert System (EAS)",
+        NWEM:"Not sent to NOAA Weather Radio",
+        PUBLIC:"Not distributed through the IPAWS public channel"
+      };
+      const channelNote=addTextElement(details,"div","","meta");
+      a.blockChannels.forEach((channel,index)=>{
+        if(index>0)channelNote.appendChild(document.createTextNode(" · "));
+        const note=document.createElement("em");
+        note.textContent=channelLabels[String(channel).toUpperCase()]||("Not sent to "+String(channel));
+        channelNote.appendChild(note);
+      });
     }
-
-    total = 0
-    for start in range(0, len(records), UPSERT_BATCH_SIZE):
-        batch = records[start:start + UPSERT_BATCH_SIZE]
-        body = json.dumps(batch, ensure_ascii=False).encode("utf-8")
-        request = urllib.request.Request(
-            endpoint,
-            data=body,
-            headers=headers,
-            method="POST",
-        )
-
-        try:
-            with urllib.request.urlopen(
-                request, timeout=REQUEST_TIMEOUT
-            ) as response:
-                if response.status not in (200, 201, 204):
-                    raise RuntimeError(
-                        f"Supabase returned unexpected HTTP {response.status}."
-                    )
-            total += len(batch)
-            log.info(
-                "Published/upserted batch of %d alert(s) to Supabase.",
-                len(batch),
-            )
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")
-            raise RuntimeError(
-                f"Supabase upsert failed (HTTP {exc.code}): {detail}"
-            ) from exc
-
-    return total
-
-
-# ---------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------
-
-def main():
-    if not SUPABASE_URL:
-        raise SystemExit("Missing required environment variable SUPABASE_URL.")
-    if not SUPABASE_SECRET_KEY:
-        raise SystemExit(
-            "Missing required environment variable SUPABASE_SECRET_KEY."
-        )
-    if not SUPABASE_URL.startswith("https://"):
-        raise SystemExit("SUPABASE_URL must begin with https://.")
-    if FEMA_EAS_LOOKBACK_MINUTES < 1 or FEMA_WEA_LOOKBACK_MINUTES < 1:
-        raise SystemExit("FEMA lookback settings must be at least 1 minute.")
-
-    log.info(
-        "Starting FEMA-only public alert publisher. "
-        "FEMA EAS=%s (lookback=%d min); FEMA WEA=%s (lookback=%d min). "
-        "GlobalEAS is not contacted. Email delivery is not performed.",
-        "enabled" if FEMA_EAS_ENABLED else "disabled",
-        FEMA_EAS_LOOKBACK_MINUTES,
-        "enabled" if FEMA_WEA_ENABLED else "disabled",
-        FEMA_WEA_LOOKBACK_MINUTES,
-    )
-
-    records = fetch_all_fema_alerts()
-    published = supabase_upsert(records)
-
-    log.info(
-        "Publisher run complete: %d unique FEMA alert(s) upserted.",
-        published,
-    )
-
-
-if __name__ == "__main__":
-    main()
+    if(a.eventName)addTextElement(details,"p","Event: "+cleanEventLabel(a.eventName));if(a.eventCode&&a.eventCode!==a.eventName)addTextElement(details,"p","Event code: "+cleanEventLabel(a.eventCode));
+    if(a.sender)addTextElement(details,"p","Sender: "+a.sender);
+    if(a.description)addTextElement(details,"p",a.description);
+    if(a.instruction)addTextElement(details,"p","Instructions: "+a.instruction);
+    const button=document.createElement("button");button.type="button";button.className="details-button";button.textContent="Show details";button.setAttribute("aria-expanded","false");button.addEventListener("click",()=>{const open=details.hidden;details.hidden=!open;button.textContent=open?"Hide details":"Show details";button.setAttribute("aria-expanded",String(open));});
+    card.appendChild(button);card.appendChild(details);alertList.appendChild(card);
+  });
+  renderPagination(results.length);
+  // The map continues to display every matching alert, not just the current list page.
+  renderMap(results);
+}
+async function loadAlerts(){
+  if(!SUPABASE_PUBLISHABLE_KEY||SUPABASE_PUBLISHABLE_KEY==="PASTE_YOUR_PUBLISHABLE_KEY_HERE"){statusBadge.textContent="DATABASE KEY NOT CONFIGURED";alertList.textContent="The Supabase Publishable key has not been entered.";return;}
+  statusBadge.textContent="CONNECTING TO DATABASE";
+  try{
+    const columns=["id","cap_identifier","sender","source","event","event_code","alert_type","headline","description","instruction","state","state_code","county","county_code","area_description","geocode","polygon","circle","issued_at","effective_at","expires_at","status","updated_at"].join(",");
+    const endpoint=SUPABASE_URL+"/rest/v1/alerts?select="+columns+"&order=issued_at.desc&limit=1000";
+    const response=await fetch(endpoint,{method:"GET",headers:{"apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+SUPABASE_PUBLISHABLE_KEY},cache:"no-store"});
+    if(!response.ok)throw new Error("Supabase returned "+response.status+": "+await response.text());
+    const rows=await response.json();
+    await updateCounties();
+    recentAlerts=rows.map(prepareAlert);
+    const merged=new Map(recentAlerts.map(a=>[String(a.cap_identifier||a.id),a]));
+    archiveCache.forEach((a,key)=>merged.set(key,a));
+    alerts=[...merged.values()];updateCounts();render();statusBadge.textContent="● DATABASE CONNECTED";
+  }catch(error){console.error("Supabase connection error:",error);statusBadge.textContent="DATABASE CONNECTION ERROR";alertList.textContent="Unable to load alerts. Please check the database connection and try again.";mapNote.textContent="The map could not load alert records from the database.";}
+}
+function resetActivePage(){activePage=1;}
+stateFilter.addEventListener("change",async()=>{resetActivePage();typeFilter.value="";eventFilter.value="";await updateCounties();render();});
+countyFilter.addEventListener("change",()=>{resetActivePage();typeFilter.value="";eventFilter.value="";render();});
+typeFilter.addEventListener("change",()=>{resetActivePage();render();});eventFilter.addEventListener("change",()=>{resetActivePage();render();});showAllActive.addEventListener("change",()=>{resetActivePage();render();});hideWeather.addEventListener("change",()=>{resetActivePage();render();});
+async function loadArchiveDateRange(){
+  if(!archiveFrom.value&&!archiveTo.value){render();return;}
+  if(archiveFrom.value&&archiveTo.value&&archiveFrom.value>archiveTo.value){render();return;}
+  const columns=["id","cap_identifier","sender","source","event","event_code","alert_type","headline","description","instruction","state","state_code","county","county_code","area_description","geocode","polygon","circle","issued_at","effective_at","expires_at","status","updated_at"].join(",");
+  const params=new URLSearchParams({select:columns,order:"issued_at.desc",limit:"1000"});
+  const fromIso=archiveFrom.value?new Date(archiveFrom.value+"T00:00:00").toISOString():null;
+  const toIso=archiveTo.value?new Date(archiveTo.value+"T23:59:59.999").toISOString():null;
+  if(fromIso&&toIso)params.set("and","(issued_at.gte."+fromIso+",issued_at.lte."+toIso+")");
+  else if(fromIso)params.set("issued_at","gte."+fromIso);
+  else if(toIso)params.set("issued_at","lte."+toIso);
+  const endpoint=SUPABASE_URL+"/rest/v1/alerts?"+params.toString();
+  const note=document.getElementById("archiveDateNote");note.textContent="Searching the archive for the selected issue-date range…";
+  try{
+    const rowsFound=[];let offset=0;
+    while(true){
+      const response=await fetch(endpoint+"&offset="+offset,{method:"GET",headers:{"apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+SUPABASE_PUBLISHABLE_KEY,"Range-Unit":"items","Range":offset+"-"+(offset+999)},cache:"no-store"});
+      if(!response.ok)throw new Error("Supabase archive search returned "+response.status+": "+await response.text());
+      const batch=await response.json();rowsFound.push(...batch);
+      if(batch.length<1000)break;
+      offset+=1000;
+    }
+    rowsFound.forEach(row=>{const key=String(row.cap_identifier||row.id);archiveCache.set(key,prepareAlert(row));});
+    const merged=new Map();alerts.forEach(a=>merged.set(String(a.cap_identifier||a.id),a));archiveCache.forEach((a,key)=>merged.set(key,a));alerts=[...merged.values()];
+    note.textContent="Found "+rowsFound.length.toLocaleString()+" archived record(s) in the selected issue-date range.";
+    updateCounts();render();
+  }catch(error){console.error("Archive date search failed:",error);note.textContent="Unable to search that date range. Please try again.";render();}
+}
+archiveFrom.addEventListener("change",loadArchiveDateRange);archiveTo.addEventListener("change",loadArchiveDateRange);
+document.getElementById("clearArchiveDates").addEventListener("click",()=>{archiveFrom.value="";archiveTo.value="";archiveCache.clear();alerts=recentAlerts.slice();document.getElementById("archiveDateNote").textContent="Choose a date range to search older archived alerts. Without dates, the dashboard shows the most recently loaded records.";updateCounts();render();});
+async function resetDashboard(){
+  stateFilter.value="";
+  countyFilter.value="";
+  typeFilter.value="";
+  eventFilter.value="";
+  showAllActive.checked=false;
+  hideWeather.checked=false;
+  archiveFrom.value="";
+  archiveTo.value="";
+  archiveCache.clear();
+  alerts=recentAlerts.slice();
+  view="active";
+  resetActivePage();
+  document.getElementById("activeTab").classList.add("selected");
+  document.getElementById("archiveTab").classList.remove("selected");
+  document.getElementById("priorityControl").hidden=false;
+  archiveDateControls.hidden=true;
+  document.getElementById("archiveDateNote").textContent="Choose a date range to search older archived alerts. Without dates, the dashboard shows the most recently loaded records.";
+  await updateCounties();
+  updateCounts();
+  render();
+}
+document.getElementById("resetFilters").addEventListener("click",resetDashboard);
+document.getElementById("siteTitleReset").addEventListener("click",resetDashboard);
+document.getElementById("activeTab").addEventListener("click",()=>{view="active";resetActivePage();typeFilter.value="";eventFilter.value="";document.getElementById("activeTab").classList.add("selected");document.getElementById("archiveTab").classList.remove("selected");document.getElementById("priorityControl").hidden=false;archiveDateControls.hidden=true;render();});
+document.getElementById("archiveTab").addEventListener("click",()=>{view="archive";resetActivePage();typeFilter.value="";eventFilter.value="";document.getElementById("archiveTab").classList.add("selected");document.getElementById("activeTab").classList.remove("selected");document.getElementById("priorityControl").hidden=true;archiveDateControls.hidden=false;render();});
+document.getElementById("subscribeForm").addEventListener("submit",e=>{e.preventDefault();alert("Email subscriptions will be activated in a future update. Thank you for your interest!");});
+loadAlerts();setInterval(loadAlerts,120000);
+</script>
+</body>
+</html>
