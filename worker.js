@@ -8,7 +8,7 @@ const FEMA_EAS_URL =
 const FEMA_WEA_URL =
   "https://apps.fema.gov/IPAWSOPEN_EAS_SERVICE/rest/PublicWEA/recent/";
 
-const HEADERS = {
+const NWS_HEADERS = {
   "Accept": "application/geo+json, application/json",
   "User-Agent":
     "IPAWS-Alert-Dashboard/1.0 (https://github.com/alexhanson96/ipaws-public-alert-dashboard)"
@@ -18,11 +18,7 @@ async function checkService(url, options = {}) {
   try {
     const response = await fetch(url, {
       ...options,
-      signal: AbortSignal.timeout(15000),
-      headers: {
-        ...HEADERS,
-        ...(options.headers || {})
-      }
+      signal: AbortSignal.timeout(15000)
     });
 
     const body = await response.text();
@@ -54,13 +50,19 @@ async function getHealth() {
     .replace(/\.\d{3}Z$/, "Z");
 
   const [nws, github, eas, publicWea] = await Promise.all([
-    checkService(NWS_URL),
+    checkService(NWS_URL, {
+      headers: NWS_HEADERS
+    }),
+
     checkService(GITHUB_URL, {
       headers: {
         "Accept": "application/vnd.github+json"
       }
     }),
+
+    // FEMA requests intentionally have no custom Accept header.
     checkService(FEMA_EAS_URL + timestamp),
+
     checkService(FEMA_WEA_URL + timestamp)
   ]);
 
@@ -106,14 +108,16 @@ export default {
 
     if (url.pathname === "/health") {
       if (request.method !== "GET") {
-        return jsonResponse({ error: "Method not allowed" }, 405);
+        return jsonResponse(
+          { error: "Method not allowed" },
+          405
+        );
       }
 
       const health = await getHealth();
       return jsonResponse(health);
     }
 
-    // Serve the existing dashboard and static files.
     if (env.ASSETS) {
       return env.ASSETS.fetch(request);
     }
