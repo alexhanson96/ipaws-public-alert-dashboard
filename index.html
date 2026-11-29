@@ -109,7 +109,7 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
 </div></header>
 <main>
   <div class="stats">
-    <div class="stat" aria-label="Active FEMA alerts"><strong id="activeCount">0</strong><span>Active FEMA alerts</span></div>
+    <div class="stat" aria-label="Active IPAWS alerts"><strong id="activeCount">0</strong><span>Active IPAWS alerts</span></div>
     <div class="stat"><strong id="activeNwsCount">0</strong><span>Active NWS alerts (all types)</span></div>
     <div class="stat"><strong id="archiveCount">0</strong><span>Archived alerts (last 72 hours)</span></div>
   </div>
@@ -131,7 +131,7 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
   <section class="panel">
     <h2>Alert activity</h2>
     <div class="tabs"><button id="activeTab" class="selected">Active alerts</button><button id="archiveTab">Archived alerts</button></div>
-    <div class="activity-controls"><label class="priority-controls" id="priorityControl"><input type="checkbox" id="showAllActive"> Show all active alerts, including routine NWS alerts and tests</label><label class="priority-controls"><input type="checkbox" id="hideWeather" checked> Hide routine NWS alerts (major warnings and non-weather emergencies still show)</label></div>
+    <div class="activity-controls"><label class="priority-controls" id="priorityControl"><input type="checkbox" id="showAllActive"> Show all active alerts, including routine NWS alerts and tests</label><label class="priority-controls"><input type="checkbox" id="hideWeather" checked> Hide NWS alerts</label></div>
     <div class="archive-date-controls" id="archiveDateControls" hidden>
       <div><label for="archiveFrom">FROM ISSUE DATE</label><input type="date" id="archiveFrom"></div>
       <div><label for="archiveTo">THROUGH ISSUE DATE</label><input type="date" id="archiveTo"></div>
