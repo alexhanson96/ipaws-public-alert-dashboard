@@ -131,7 +131,7 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
   <section class="panel">
     <h2>Alert activity</h2>
     <div class="tabs"><button id="activeTab" class="selected">Active alerts</button><button id="archiveTab">Archived alerts</button></div>
-    <div class="activity-controls"><label class="priority-controls" id="priorityControl"><input type="checkbox" id="showAllActive"> Show all active alerts, including routine NWS alerts and tests</label><label class="priority-controls"><input type="checkbox" id="hideWeather"> Hide NWS alerts (except non-weather emergency messages)</label></div>
+    <div class="activity-controls"><label class="priority-controls" id="priorityControl"><input type="checkbox" id="showAllActive"> Show all active alerts, including routine NWS alerts and tests</label><label class="priority-controls"><input type="checkbox" id="hideWeather" checked> Hide routine NWS alerts (major warnings and non-weather emergencies still show)</label></div>
     <div class="archive-date-controls" id="archiveDateControls" hidden>
       <div><label for="archiveFrom">FROM ISSUE DATE</label><input type="date" id="archiveFrom"></div>
       <div><label for="archiveTo">THROUGH ISSUE DATE</label><input type="date" id="archiveTo"></div>
@@ -438,6 +438,10 @@ function isOtherAllowedTest(a) {
   const code=String(a.eventCode||"").toUpperCase().trim();
   return code.endsWith("RMT") || code.endsWith("NPT") || /\b(required monthly test|national periodic test|rmt|npt)\b/.test(text);
 }
+function isCriticalNwsWarning(a) {
+  const event=String(a.eventName||a.event||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+  return /\b(tornado warning|flash flood warning|severe thunderstorm warning)\b/.test(event);
+}
 function isNwsNonWeatherEmergency(a) {
   const event=String(a.eventName||a.event||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
   const code=String(a.eventCode||"").toUpperCase().trim();
@@ -516,7 +520,7 @@ function isWeatherAlert(a){
   const text=[a.event,a.eventName,a.eventCode,a.headline,a.description].filter(Boolean).join(" ").toLowerCase();
   return /\b(weather|tornado|thunderstorm|flash flood|flood|winter storm|blizzard|snow|sleet|ice storm|freezing rain|freezing drizzle|hurricane|tropical storm|storm surge|wind|wind chill|heat advisory|heat warning|extreme heat|cold warning|extreme cold|freeze|frost|fog|dense smoke|dust storm|dust advisory|marine|small craft|gale|high surf|rip current|coastal flood|lake effect|red flag|fire weather|avalanche|waterspout|heavy rain|heavy rainfall|precipitation)\b/.test(text);
 }
-function getViewAlerts(){return alerts.filter(a=>!isCancellationShell(a)).filter(a=>view==="active"?a.active:!a.active).filter(a=>view!=="active"||showAllActive.checked||a.priority).filter(a=>!hideWeather.checked||a.type!=="NWS"||isNwsNonWeatherEmergency(a));}
+function getViewAlerts(){return alerts.filter(a=>!isCancellationShell(a)).filter(a=>view==="active"?a.active:!a.active).filter(a=>view!=="active"||showAllActive.checked||a.priority).filter(a=>!hideWeather.checked||a.type!=="NWS"||isNwsNonWeatherEmergency(a)||isCriticalNwsWarning(a));}
 function updateTypeFilters(){
   const selectedType=typeFilter.value;
   const base=getViewAlerts().filter(a=>!stateFilter.value||a.stateCodes.includes(stateFilter.value)).filter(a=>countyMatchesAlert(a,countyFilter.value));
@@ -731,30 +735,29 @@ async function checkHttp(url,options={}){
   return response;
 }
 async function runHealthChecks(){
-  const now=new Date(Date.now()-5*60*1000).toISOString().replace(/\.\d{3}Z$/, "Z");
-  const nwsUrl="https://api.weather.gov/alerts/active?limit=1";
   const githubUrl="https://api.github.com/rate_limit";
-  const femaUrls=[
-    "https://apps.fema.gov/IPAWSOPEN_EAS_SERVICE/rest/eas/recent/"+now,
-    "https://apps.fema.gov/IPAWSOPEN_EAS_SERVICE/rest/PublicWEA/recent/"+now
-  ];
-
-  // Check each service independently. FEMA exposes separate EAS and Public WEA
-  // endpoints; Promise.all() previously marked the entire FEMA service offline
-  // when only one endpoint failed.
-  const [nwsResult,githubResult,...femaResults]=await Promise.allSettled([
-    checkHttp(nwsUrl,{headers:{Accept:"application/geo+json, application/json"}}),
-    checkHttp(githubUrl),
-    ...femaUrls.map(url=>checkHttp(url))
+  const healthUrl=window.location.origin+"/health";
+  const [workerResult,githubResult]=await Promise.allSettled([
+    checkHttp(healthUrl,{headers:{Accept:"application/json"}}),
+    checkHttp(githubUrl)
   ]);
-
-  setHealthItem("nws",nwsResult.status==="fulfilled");
   setHealthItem("github",githubResult.status==="fulfilled");
-  const femaOnline=femaResults.every(result=>result.status==="fulfilled");
-  setHealthItem("fema",femaOnline);
-  if(nwsResult.status==="rejected")console.warn("NWS health check failed:",nwsResult.reason);
   if(githubResult.status==="rejected")console.warn("GitHub health check failed:",githubResult.reason);
-  femaResults.forEach((result,index)=>{if(result.status==="rejected")console.warn("FEMA "+(index===0?"EAS":"Public WEA")+" health check failed:",result.reason);});
+  if(workerResult.status==="fulfilled"){
+    try{
+      const health=await workerResult.value.json();
+      setHealthItem("nws",health.nws?.online===true);
+      setHealthItem("fema",health.fema?.online===true);
+      if(health.nws?.error)console.warn("NWS health check:",health.nws.error);
+      if(health.fema?.error)console.warn("FEMA health check:",health.fema.error);
+    }catch(error){
+      setHealthItem("nws",false);setHealthItem("fema",false);
+      console.warn("Unable to parse Worker health response:",error);
+    }
+  }else{
+    setHealthItem("nws",false);setHealthItem("fema",false);
+    console.warn("Worker health endpoint failed:",workerResult.reason);
+  }
 }
 
 async function loadAlerts(){
@@ -813,7 +816,7 @@ async function resetDashboard(){
   typeFilter.value="";
   eventFilter.value="";
   showAllActive.checked=false;
-  hideWeather.checked=false;
+  hideWeather.checked=true;
   archiveFrom.value="";
   archiveTo.value="";
   archiveCache.clear();
