@@ -83,11 +83,21 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
 </style>
 </head>
 <body>
-<header><div class="header-inner">
-  <h1><button type="button" id="siteTitleReset" class="site-title-reset" title="Reset filters and return to active alerts">IPAWS ALERT MONITORING SERVICE</button></h1>
-  <p>Monitoring FEMA IPAWS and NWS for public alerts</p>
-  <span class="status">● DASHBOARD PREVIEW</span>
-</div></header>
+<header>
+  <div class="header-inner">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:15px;flex-wrap:wrap;">
+      <div>
+        <h1><button type="button" id="siteTitleReset" class="site-title-reset" title="Reset filters and return to active alerts">IPAWS ALERT MONITORING SERVICE</button></h1>
+        <p>Monitoring FEMA IPAWS and NWS for public alerts</p>
+        <span class="status">● DASHBOARD PREVIEW</span>
+      </div>
+      <div id="clockDisplay" style="text-align:right;min-width:145px;padding-top:3px;">
+        <div id="localClock" style="font-size:19px;font-weight:bold;">--:--:--</div>
+        <div id="utcClock" style="font-size:12px;color:#cbd9e5;margin-top:4px;">UTC: --:--:--</div>
+      </div>
+    </div>
+  </div>
+</header>
 <main>
   <div class="stats">
     <div class="stat"><strong id="activeCount">0</strong><span>Active alerts</span></div>
@@ -215,6 +225,54 @@ function formatUtcDate(value) {
   if(Number.isNaN(date.getTime()))return "Unavailable";
   return new Intl.DateTimeFormat("en-US",{timeZone:"UTC",year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"}).format(date);
 }
+  function updateClock() {
+  const now = new Date();
+
+  const local = new Intl.DateTimeFormat(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    timeZoneName: "short"
+  }).format(now);
+
+  const utc = new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    timeZone: "UTC",
+    timeZoneName: "short"
+  }).format(now);
+
+  document.getElementById("localClock").textContent = local;
+  document.getElementById("utcClock").textContent = utc;
+}
+  function formatMinutesAgo(value) {
+  if (!value) return "Issue time unavailable";
+
+  const issued = new Date(value);
+  if (Number.isNaN(issued.getTime())) return "Issue time unavailable";
+
+  const minutes = Math.max(0, Math.floor((Date.now() - issued.getTime()) / 60000));
+
+  if (minutes < 1) return "Issued just now";
+  if (minutes === 1) return "Issued 1 minute ago";
+
+  if (minutes < 60) return "Issued " + minutes + " minutes ago";
+
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+
+  if (hours === 1 && remainingMinutes === 0) return "Issued 1 hour ago";
+  if (remainingMinutes === 0) return "Issued " + hours + " hours ago";
+
+  return "Issued " + hours + "h " + remainingMinutes + "m ago";
+}
+
+function updateAlertAges() {
+  document.querySelectorAll("[data-issued-at]").forEach(element => {
+    element.textContent = formatMinutesAgo(element.dataset.issuedAt);
+  });
+}
 function stateFallbackTimeZones(row) {
   // Only states wholly within one time zone are included. Split-zone states
   // rely on alert coordinates instead of a potentially misleading guess.
@@ -333,6 +391,28 @@ function capInfoSenderName(row){
   // Prefer the first human-readable CAP senderName, whether the record is
   // FEMA XML (info/senderName) or an NWS feature (properties.senderName).
   return found.find(name=>!/@/.test(name))||found[0]||"";
+}
+  function capCmamText(row) {
+  const found = [];
+
+  capWalk(row.raw_cap || {}, (key, value, node) => {
+    const normalized = String(key).toLowerCase();
+
+    if (normalized === "cmamtext") {
+      const text = capScalar(value);
+      if (text) found.push(text);
+    }
+
+    if (
+      normalized === "valuename" &&
+      capScalar(value).toUpperCase() === "CMAMTEXT"
+    ) {
+      const text = capScalar(node.value ?? node["#text"] ?? "");
+      if (text) found.push(text);
+    }
+  });
+
+  return [...new Set(found)].join("\n\n");
 }
 function prepareAlert(row) {
   const stateCodes=normalizeStateValues(row);
@@ -570,6 +650,9 @@ function render(){
     const card=document.createElement("div");card.className="alert "+a.type+(a.active?"":" expired");
     const title=addTextElement(card,"h3","","alert-heading");const titleButton=document.createElement("button");titleButton.type="button";titleButton.className="alert-title-button";titleButton.textContent=a.event;titleButton.addEventListener("click",()=>zoomToAlert(a));title.appendChild(titleButton);
     addTextElement(card,"div",a.place||"Location unavailable","alert-location");
+    const age = addTextElement(card, "div", formatMinutesAgo(a.issued_at), "meta");
+age.dataset.issuedAt = a.issued_at || "";
+age.style.marginTop = "5px";
     const details=document.createElement("div");details.className="alert-details";details.hidden=true;
     addTextElement(details,"div",(isTestAlert(a)?"TEST · ":"")+a.type+" · "+alertStatusLabel(a),"meta");
     addTextElement(details,"div","Issued:\n"+formatAlertTime(a.issued_at,a),"meta time-meta");
@@ -599,6 +682,8 @@ function render(){
     }
     if(a.eventName)addTextElement(details,"p","Event: "+cleanEventLabel(a.eventName));if(a.eventCode&&a.eventCode!==a.eventName)addTextElement(details,"p","Event code: "+cleanEventLabel(a.eventCode));
     if(a.sender)addTextElement(details,"p","Sender: "+a.sender);
+    if (a.type === "WEA" && a.cmamText) {
+  addTextElement(details, "p", "WEA message: " + a.cmamText);
     if(a.description)addTextElement(details,"p",a.description);
     if(a.instruction)addTextElement(details,"p","Instructions: "+a.instruction);
     const button=document.createElement("button");button.type="button";button.className="details-button";button.textContent="Show details";button.setAttribute("aria-expanded","false");button.addEventListener("click",()=>{const open=details.hidden;details.hidden=!open;button.textContent=open?"Hide details":"Show details";button.setAttribute("aria-expanded",String(open));});
@@ -612,7 +697,7 @@ async function loadAlerts(){
   if(!SUPABASE_PUBLISHABLE_KEY||SUPABASE_PUBLISHABLE_KEY==="PASTE_YOUR_PUBLISHABLE_KEY_HERE"){statusBadge.textContent="DATABASE KEY NOT CONFIGURED";alertList.textContent="The Supabase Publishable key has not been entered.";return;}
   statusBadge.textContent="CONNECTING TO DATABASE";
   try{
-    const columns=["id","cap_identifier","sender","source","event","event_code","alert_type","headline","description","instruction","state","state_code","county","county_code","area_description","geocode","polygon","circle","issued_at","effective_at","expires_at","status","updated_at"].join(",");
+    const columns=["id","cap_identifier","sender","source","event","event_code","alert_type","headline","description","instruction","state","state_code","county","county_code","area_description","geocode","polygon","circle","issued_at","effective_at","expires_at","status","updated_at","raw_cap"].join(",");
     const endpoint=SUPABASE_URL+"/rest/v1/alerts?select="+columns+"&order=issued_at.desc&limit=1000";
     const response=await fetch(endpoint,{method:"GET",headers:{"apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+SUPABASE_PUBLISHABLE_KEY},cache:"no-store"});
     if(!response.ok)throw new Error("Supabase returned "+response.status+": "+await response.text());
@@ -631,7 +716,7 @@ typeFilter.addEventListener("change",()=>{resetActivePage();render();});eventFil
 async function loadArchiveDateRange(){
   if(!archiveFrom.value&&!archiveTo.value){render();return;}
   if(archiveFrom.value&&archiveTo.value&&archiveFrom.value>archiveTo.value){render();return;}
-  const columns=["id","cap_identifier","sender","source","event","event_code","alert_type","headline","description","instruction","state","state_code","county","county_code","area_description","geocode","polygon","circle","issued_at","effective_at","expires_at","status","updated_at"].join(",");
+  const columns=["id","cap_identifier","sender","source","event","event_code","alert_type","headline","description","instruction","state","state_code","county","county_code","area_description","geocode","polygon","circle","issued_at","effective_at","expires_at","status","updated_at","raw_cap"].join(",");
   const params=new URLSearchParams({select:columns,order:"issued_at.desc",limit:"1000"});
   const fromIso=archiveFrom.value?new Date(archiveFrom.value+"T00:00:00").toISOString():null;
   const toIso=archiveTo.value?new Date(archiveTo.value+"T23:59:59.999").toISOString():null;
@@ -684,7 +769,14 @@ document.getElementById("siteTitleReset").addEventListener("click",resetDashboar
 document.getElementById("activeTab").addEventListener("click",()=>{view="active";resetActivePage();typeFilter.value="";eventFilter.value="";document.getElementById("activeTab").classList.add("selected");document.getElementById("archiveTab").classList.remove("selected");document.getElementById("priorityControl").hidden=false;archiveDateControls.hidden=true;render();});
 document.getElementById("archiveTab").addEventListener("click",()=>{view="archive";resetActivePage();typeFilter.value="";eventFilter.value="";document.getElementById("archiveTab").classList.add("selected");document.getElementById("activeTab").classList.remove("selected");document.getElementById("priorityControl").hidden=true;archiveDateControls.hidden=false;render();});
 document.getElementById("subscribeForm").addEventListener("submit",e=>{e.preventDefault();alert("Email subscriptions will be activated in a future update. Thank you for your interest!");});
-loadAlerts();setInterval(loadAlerts,120000);
+updateClock();
+setInterval(updateClock, 1000);
+
+updateAlertAges();
+setInterval(updateAlertAges, 30000);
+
+loadAlerts();
+setInterval(loadAlerts, 120000);
 </script>
 </body>
 </html>
