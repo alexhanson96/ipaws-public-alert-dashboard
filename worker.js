@@ -1,53 +1,67 @@
-/**
- * IPAWS Alert Monitoring Service - Cloudflare Worker
- * Serves the existing static dashboard and provides server-side health checks.
- */
 
-const NWS_URL = "https://api.weather.gov/alerts/active?limit=1";
+const NWS_URL = "https://api.weather.gov/alerts/active";
 const GITHUB_URL = "https://api.github.com/rate_limit";
-const FEMA_BASE = "https://apps.fema.gov/IPAWSOPEN_EAS_SERVICE/rest";
-const REQUEST_TIMEOUT_MS = 12000;
 
-async function checkEndpoint(url, headers = {}) {
+const FEMA_EAS_URL =
+  "https://apps.fema.gov/IPAWSOPEN_EAS_SERVICE/rest/eas/recent/";
+
+const FEMA_WEA_URL =
+  "https://apps.fema.gov/IPAWSOPEN_EAS_SERVICE/rest/PublicWEA/recent/";
+
+const HEADERS = {
+  "Accept": "application/geo+json, application/json",
+  "User-Agent":
+    "IPAWS-Alert-Dashboard/1.0 (https://github.com/alexhanson96/ipaws-public-alert-dashboard)"
+};
+
+async function checkService(url, options = {}) {
   try {
     const response = await fetch(url, {
-      method: "GET",
-      headers,
-      cache: "no-store",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      ...options,
+      signal: AbortSignal.timeout(15000),
+      headers: {
+        ...HEADERS,
+        ...(options.headers || {})
+      }
     });
-    // A successful HTTP response confirms that the upstream service is reachable.
-    // Consume the body so the request is fully completed before returning.
-    await response.arrayBuffer();
-    return { online: response.ok, status: response.status };
+
+    const body = await response.text();
+
+    if (!response.ok) {
+      return {
+        online: false,
+        status: response.status,
+        error: body.slice(0, 1000)
+      };
+    }
+
+    return {
+      online: true,
+      status: response.status
+    };
   } catch (error) {
     return {
       online: false,
-      error: error && error.name === "TimeoutError" ? "timeout" : "connection error",
+      status: 0,
+      error: error.message || String(error)
     };
   }
 }
 
 async function getHealth() {
-  const recentTime = new Date(Date.now() - 5 * 60 * 1000)
+  const timestamp = new Date(Date.now() - 5 * 60 * 1000)
     .toISOString()
     .replace(/\.\d{3}Z$/, "Z");
 
-  const [nws, github, femaEas, femaPublicWea] = await Promise.all([
-    checkEndpoint(NWS_URL, {
-      Accept: "application/geo+json, application/json",
-      "User-Agent": "IPAWS Alert Monitoring Service (https://ipaws-alerts.alexhanson1996.workers.dev/)",
+  const [nws, github, eas, publicWea] = await Promise.all([
+    checkService(NWS_URL),
+    checkService(GITHUB_URL, {
+      headers: {
+        "Accept": "application/vnd.github+json"
+      }
     }),
-    checkEndpoint(GITHUB_URL, {
-      Accept: "application/vnd.github+json",
-      "User-Agent": "IPAWS-Alert-Monitoring-Service",
-    }),
-    checkEndpoint(`${FEMA_BASE}/eas/recent/${recentTime}`, {
-      Accept: "application/json, application/xml, text/xml, */*",
-    }),
-    checkEndpoint(`${FEMA_BASE}/PublicWEA/recent/${recentTime}`, {
-      Accept: "application/json, application/xml, text/xml, */*",
-    }),
+    checkService(FEMA_EAS_URL + timestamp),
+    checkService(FEMA_WEA_URL + timestamp)
   ]);
 
   return {
@@ -55,21 +69,23 @@ async function getHealth() {
     nws,
     github,
     fema: {
-      online: femaEas.online && femaPublicWea.online,
-      eas: femaEas,
-      publicWea: femaPublicWea,
-    },
+      online: eas.online && publicWea.online,
+      eas,
+      publicWea
+    }
   };
 }
 
-function jsonResponse(data) {
-  return new Response(JSON.stringify(data), {
-    status: 200,
+function jsonResponse(data, status = 200) {
+  return new Response(JSON.stringify(data, null, 2), {
+    status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store, no-cache, must-revalidate",
-      "X-Content-Type-Options": "nosniff",
-    },
+      "Cache-Control": "no-store",
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type"
+    }
   });
 }
 
@@ -77,17 +93,33 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    if (url.pathname === "/health" || url.pathname === "/health/") {
-      if (request.method !== "GET") {
-        return new Response("Method Not Allowed", {
-          status: 405,
-          headers: { Allow: "GET" },
-        });
-      }
-      return jsonResponse(await getHealth());
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "GET, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type"
+        }
+      });
     }
 
-    // All non-health requests continue to use the existing static website assets.
-    return env.ASSETS.fetch(request);
-  },
+    if (url.pathname === "/health") {
+      if (request.method !== "GET") {
+        return jsonResponse({ error: "Method not allowed" }, 405);
+      }
+
+      const health = await getHealth();
+      return jsonResponse(health);
+    }
+
+    // Serve the existing dashboard and static files.
+    if (env.ASSETS) {
+      return env.ASSETS.fetch(request);
+    }
+
+    return new Response("Static assets binding is unavailable.", {
+      status: 500
+    });
+  }
 };
