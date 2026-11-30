@@ -109,7 +109,7 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
 </div></header>
 <main>
   <div class="stats">
-    <div class="stat" aria-label="Active IPAWS alerts"><strong id="activeCount">0</strong><span>Active IPAWS alerts</span></div>
+    <div class="stat" aria-label="Active FEMA alerts"><strong id="activeCount">0</strong><span>Active FEMA alerts</span></div>
     <div class="stat"><strong id="activeNwsCount">0</strong><span>Active NWS alerts (all types)</span></div>
     <div class="stat"><strong id="archiveCount">0</strong><span>Archived alerts (last 72 hours)</span></div>
   </div>
@@ -520,7 +520,7 @@ function isWeatherAlert(a){
   const text=[a.event,a.eventName,a.eventCode,a.headline,a.description].filter(Boolean).join(" ").toLowerCase();
   return /\b(weather|tornado|thunderstorm|flash flood|flood|winter storm|blizzard|snow|sleet|ice storm|freezing rain|freezing drizzle|hurricane|tropical storm|storm surge|wind|wind chill|heat advisory|heat warning|extreme heat|cold warning|extreme cold|freeze|frost|fog|dense smoke|dust storm|dust advisory|marine|small craft|gale|high surf|rip current|coastal flood|lake effect|red flag|fire weather|avalanche|waterspout|heavy rain|heavy rainfall|precipitation)\b/.test(text);
 }
-function getViewAlerts(){return alerts.filter(a=>!isCancellationShell(a)).filter(a=>view==="active"?a.active:!a.active).filter(a=>view!=="active"||showAllActive.checked||a.priority).filter(a=>!hideWeather.checked||a.type!=="NWS"||isNwsNonWeatherEmergency(a)||isCriticalNwsWarning(a));}
+function getViewAlerts(){return alerts.filter(a=>!isCancellationShell(a)).filter(a=>view==="active"?a.active:!a.active).filter(a=>view!=="active"||showAllActive.checked||a.priority).filter(a=>!hideWeather.checked||a.type!=="NWS"||(view==="active"&&(isNwsNonWeatherEmergency(a)||isCriticalNwsWarning(a))));}
 function updateTypeFilters(){
   const selectedType=typeFilter.value;
   const base=getViewAlerts().filter(a=>!stateFilter.value||a.stateCodes.includes(stateFilter.value)).filter(a=>countyMatchesAlert(a,countyFilter.value));
@@ -672,7 +672,7 @@ function render(){
   if(!listResults.length)addTextElement(alertList,"p",alerts.length?"No alerts match these filters.":"No alerts have been received from the database yet.","empty");
   listResults.forEach(a=>{
     const card=document.createElement("div");card.className="alert "+a.type+(a.active?"":" expired");
-    const title=addTextElement(card,"h3","","alert-heading");const titleButton=document.createElement("button");titleButton.type="button";titleButton.className="alert-title-button";titleButton.textContent=a.event;titleButton.addEventListener("click",()=>zoomToAlert(a));title.appendChild(titleButton);
+    const title=addTextElement(card,"h3","","alert-heading");const titleButton=document.createElement("button");titleButton.type="button";titleButton.className="alert-title-button";titleButton.textContent=((a.type==="WEA"||a.type==="EAS"||String(a.source||"").toUpperCase().includes("FEMA"))&&a.eventCode?a.eventCode+": ":"")+a.event;titleButton.addEventListener("click",()=>zoomToAlert(a));title.appendChild(titleButton);
     addTextElement(card,"div",a.place||"Location unavailable","alert-location");
     const age=addTextElement(card,"div",formatMinutesAgo(a.issued_at),"meta alert-age");age.dataset.issuedAt=a.issued_at||"";
     const details=document.createElement("div");details.className="alert-details";details.hidden=true;
@@ -729,34 +729,30 @@ function setHealthItem(name,ok){
   overall.textContent=(level==="green"?"● ALL SYSTEMS OPERATIONAL":level==="yellow"?"● DEGRADED SERVICE":"● SERVICE OUTAGE");
   overall.style.color=level==="green"?"#72e0a5":level==="yellow"?"#ffd36a":"#ff8585";
 }
-async function checkHttp(url,options={}){
-  const response=await fetch(url,{...options,cache:"no-store",signal:AbortSignal.timeout(12000)});
-  if(!response.ok)throw new Error("HTTP "+response.status);
-  return response;
-}
 async function runHealthChecks(){
-  const githubUrl="https://api.github.com/rate_limit";
-  const healthUrl=window.location.origin+"/health";
-  const [workerResult,githubResult]=await Promise.allSettled([
-    checkHttp(healthUrl,{headers:{Accept:"application/json"}}),
-    checkHttp(githubUrl)
-  ]);
-  setHealthItem("github",githubResult.status==="fulfilled");
-  if(githubResult.status==="rejected")console.warn("GitHub health check failed:",githubResult.reason);
-  if(workerResult.status==="fulfilled"){
-    try{
-      const health=await workerResult.value.json();
-      setHealthItem("nws",health.nws?.online===true);
-      setHealthItem("fema",health.fema?.online===true);
-      if(health.nws?.error)console.warn("NWS health check:",health.nws.error);
-      if(health.fema?.error)console.warn("FEMA health check:",health.fema.error);
-    }catch(error){
-      setHealthItem("nws",false);setHealthItem("fema",false);
-      console.warn("Unable to parse Worker health response:",error);
-    }
-  }else{
-    setHealthItem("nws",false);setHealthItem("fema",false);
-    console.warn("Worker health endpoint failed:",workerResult.reason);
+  try{
+    // The same-origin Cloudflare Worker performs upstream checks server-side.
+    // This avoids browser CORS restrictions and allows an identifying NWS User-Agent.
+    const response=await fetch("/health",{
+      method:"GET",
+      cache:"no-store",
+      headers:{Accept:"application/json"},
+      signal:AbortSignal.timeout(20000)
+    });
+    if(!response.ok)throw new Error("Health endpoint HTTP "+response.status);
+    const result=await response.json();
+    setHealthItem("nws",result.nws?.online===true);
+    setHealthItem("github",result.github?.online===true);
+    setHealthItem("fema",result.fema?.online===true);
+    if(result.nws?.online!==true)console.warn("NWS health check result:",result.nws);
+    if(result.github?.online!==true)console.warn("GitHub health check result:",result.github);
+    if(result.fema?.online!==true)console.warn("FEMA health check result:",result.fema);
+  }catch(error){
+    // Never show a false green status if the Worker health endpoint itself fails.
+    setHealthItem("nws",false);
+    setHealthItem("github",false);
+    setHealthItem("fema",false);
+    console.error("Cloudflare health check failed:",error);
   }
 }
 
