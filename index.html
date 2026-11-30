@@ -63,6 +63,7 @@ button.selected { background:var(--blue); color:white; }
 .alert-location { color:#40566a; font-size:13px; line-height:1.5; }
 .alert-details { margin-top:12px; padding-top:10px; border-top:1px solid var(--border); }
 .alert-details p { margin:7px 0; font-size:13px; line-height:1.5; white-space:pre-wrap; }
+.alert-preview { margin:10px 0 0; font-size:13px; line-height:1.5; color:var(--text); white-space:pre-wrap; }
 .details-button { margin-top:9px; padding:7px 10px; font-size:12px; }
 .meta { color:var(--muted); font-size:12px; line-height:1.7; }
 .time-meta { white-space:pre-line; }
@@ -675,6 +676,13 @@ function render(){
     const title=addTextElement(card,"h3","","alert-heading");const titleButton=document.createElement("button");titleButton.type="button";titleButton.className="alert-title-button";titleButton.textContent=((a.type==="WEA"||a.type==="EAS"||String(a.source||"").toUpperCase().includes("FEMA"))&&a.eventCode?a.eventCode+": ":"")+a.event;titleButton.addEventListener("click",()=>zoomToAlert(a));title.appendChild(titleButton);
     addTextElement(card,"div",a.place||"Location unavailable","alert-location");
     const age=addTextElement(card,"div",formatMinutesAgo(a.issued_at),"meta alert-age");age.dataset.issuedAt=a.issued_at||"";
+    const isFemaMessage=a.type==="WEA"||a.type==="EAS"||String(a.source||"").toUpperCase().includes("FEMA");
+    if(isFemaMessage&&a.cmamText){
+      addTextElement(card,"p",a.cmamText,"alert-preview");
+    }else if(a.type==="NWS"&&String(a.description||"").trim()){
+      const firstParagraph=String(a.description).trim().split(/\n\s*\n/)[0].trim();
+      if(firstParagraph)addTextElement(card,"p",firstParagraph,"alert-preview");
+    }
     const details=document.createElement("div");details.className="alert-details";details.hidden=true;
     addTextElement(details,"div",(isTestAlert(a)?"TEST · ":"")+a.type+" · "+alertStatusLabel(a),"meta");
     addTextElement(details,"div","Issued:\n"+formatAlertTime(a.issued_at,a),"meta time-meta");
@@ -704,7 +712,6 @@ function render(){
     }
     if(a.eventName)addTextElement(details,"p","Event: "+cleanEventLabel(a.eventName));if(a.eventCode&&a.eventCode!==a.eventName)addTextElement(details,"p","Event code: "+cleanEventLabel(a.eventCode));
     if(a.sender)addTextElement(details,"p","Sender: "+a.sender);
-    if(a.type==="WEA"&&a.cmamText)addTextElement(details,"p","WEA message: "+a.cmamText);
     if(a.description)addTextElement(details,"p",a.description);
     if(a.instruction)addTextElement(details,"p","Instructions: "+a.instruction);
     const button=document.createElement("button");button.type="button";button.className="details-button";button.textContent="Show details";button.setAttribute("aria-expanded","false");button.addEventListener("click",()=>{const open=details.hidden;details.hidden=!open;button.textContent=open?"Hide details":"Show details";button.setAttribute("aria-expanded",String(open));});
