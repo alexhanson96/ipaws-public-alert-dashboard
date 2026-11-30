@@ -521,7 +521,83 @@ function isWeatherAlert(a){
   const text=[a.event,a.eventName,a.eventCode,a.headline,a.description].filter(Boolean).join(" ").toLowerCase();
   return /\b(weather|tornado|thunderstorm|flash flood|flood|winter storm|blizzard|snow|sleet|ice storm|freezing rain|freezing drizzle|hurricane|tropical storm|storm surge|wind|wind chill|heat advisory|heat warning|extreme heat|cold warning|extreme cold|freeze|frost|fog|dense smoke|dust storm|dust advisory|marine|small craft|gale|high surf|rip current|coastal flood|lake effect|red flag|fire weather|avalanche|waterspout|heavy rain|heavy rainfall|precipitation)\b/.test(text);
 }
-function getViewAlerts(){return alerts.filter(a=>!isCancellationShell(a)).filter(a=>view==="active"?a.active:!a.active).filter(a=>view!=="active"||showAllActive.checked||a.priority).filter(a=>!hideWeather.checked||a.type!=="NWS"||(view==="active"&&(isNwsNonWeatherEmergency(a)||isCriticalNwsWarning(a))));}
+function capIdentityValues(alert){
+  const values=new Set();
+  const add=value=>{
+    if(typeof value!=="string")return;
+    value.split(/[;,\s]+/).map(part=>part.trim()).filter(Boolean).forEach(part=>values.add(part.toLowerCase()));
+  };
+  if(alert.cap_identifier)add(String(alert.cap_identifier));
+  capWalk(alert.raw_cap||{},(key,value)=>{
+    const name=String(key).toLowerCase();
+    if(name==="identifier"||name==="references")add(capScalar(value));
+  });
+  return values;
+}
+function alertHazardFamily(alert){
+  const text=[alert.event,alert.eventName,alert.eventCode,alert.headline,alert.description,alert.cmamText,alert.instruction].filter(Boolean).join(" ").toLowerCase();
+  const families=[
+    ["tornado",/\btornado\b/],
+    ["flash flood",/\bflash flood\b/],
+    ["severe thunderstorm",/\bsevere thunderstorm\b/],
+    ["flood",/\bflood\b/],
+    ["winter storm",/\bwinter storm\b/],
+    ["blizzard",/\bblizzard\b/],
+    ["hurricane",/\bhurricane\b/],
+    ["tropical storm",/\btropical storm\b/],
+    ["tsunami",/\btsunami\b/],
+    ["snow squall",/\bsnow squall\b/]
+  ];
+  return families.find(([,pattern])=>pattern.test(text))?.[0]||"";
+}
+function alertGeographicKeys(alert){
+  const keys=new Set();
+  const states=new Set(alert.stateCodes||[]);
+  const fips=countyFipsList(alert);
+  fips.forEach(code=>keys.add("fips:"+code));
+  const names=countyNameCandidates(alert);
+  names.forEach(name=>{if(name)keys.add("county:"+name);});
+  // CAP areaDesc values provide a useful fallback when county fields are absent.
+  const areaNames=[];
+  capWalk(alert.raw_cap||{},(key,value)=>{if(String(key).toLowerCase()==="areadesc"){const v=capScalar(value);if(v)areaNames.push(v);}});
+  areaNames.forEach(value=>{
+    value.toLowerCase().split(/[;,]+/).map(part=>part.trim().replace(/\b(county|parish|borough)\b/g,"").trim()).filter(Boolean).forEach(name=>keys.add("area:"+name));
+  });
+  return {keys,states};
+}
+function sameAlertGeography(nws,fema){
+  const left=alertGeographicKeys(nws),right=alertGeographicKeys(fema);
+  if(left.states.size&&right.states.size&&!([...left.states].some(state=>right.states.has(state))))return false;
+  const exact=[...left.keys].some(key=>right.keys.has(key));
+  // Require a county/area match; state-only matches are too broad and could hide
+  // a separate warning elsewhere in the same state.
+  return exact;
+}
+function isSameUnderlyingAlert(nws,fema){
+  if(nws.type!=="NWS"||fema.type!=="WEA")return false;
+  if(nws.active!==fema.active)return false;
+  const nwsIds=capIdentityValues(nws),femaIds=capIdentityValues(fema);
+  // A CAP identifier/reference match is definitive even if the WEA text uses
+  // a shortened or differently worded event description.
+  if([...nwsIds].some(id=>femaIds.has(id)))return true;
+  const nwsFamily=alertHazardFamily(nws),femaFamily=alertHazardFamily(fema);
+  if(!nwsFamily||nwsFamily!==femaFamily)return false;
+  const nIssued=new Date(nws.issued_at||0).getTime(),fIssued=new Date(fema.issued_at||0).getTime();
+  if(!Number.isFinite(nIssued)||!Number.isFinite(fIssued)||Math.abs(nIssued-fIssued)>3*60*60*1000)return false;
+  return sameAlertGeography(nws,fema);
+}
+function isSuppressedByFemaWea(alert,allAlerts){
+  if(alert.type!=="NWS")return false;
+  return allAlerts.some(candidate=>candidate!==alert&&candidate.type==="WEA"&&isSameUnderlyingAlert(alert,candidate));
+}
+function getViewAlerts(){
+  const visible=alerts.filter(a=>!isCancellationShell(a)).filter(a=>view==="active"?a.active:!a.active);
+  // Prefer FEMA's actual WEA copy when the same event is also present in NWS.
+  // Only suppress a matching NWS record in the same active/archive state; an
+  // active NWS warning reappears as soon as its FEMA WEA counterpart is no longer active.
+  const deduplicated=visible.filter(a=>!isSuppressedByFemaWea(a,visible));
+  return deduplicated.filter(a=>view!=="active"||showAllActive.checked||a.priority).filter(a=>!hideWeather.checked||a.type!=="NWS"||(view==="active"&&(isNwsNonWeatherEmergency(a)||isCriticalNwsWarning(a))));
+}
 function updateTypeFilters(){
   const selectedType=typeFilter.value;
   const base=getViewAlerts().filter(a=>!stateFilter.value||a.stateCodes.includes(stateFilter.value)).filter(a=>countyMatchesAlert(a,countyFilter.value));
