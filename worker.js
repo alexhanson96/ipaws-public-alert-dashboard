@@ -56,11 +56,12 @@ async function getHealth() {
 
     checkService(GITHUB_URL, {
       headers: {
-        "Accept": "application/vnd.github+json"
+        "Accept": "application/vnd.github+json",
+        "User-Agent":
+          "IPAWS-Alert-Dashboard/1.0 (https://github.com/alexhanson96/ipaws-public-alert-dashboard)"
       }
     }),
 
-    // FEMA requests intentionally have no custom Accept header.
     checkService(FEMA_EAS_URL + timestamp),
 
     checkService(FEMA_WEA_URL + timestamp)
