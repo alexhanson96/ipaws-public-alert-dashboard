@@ -402,6 +402,21 @@ function capCmamText(row){
   });
   return [...new Set(found)].join("\n\n");
 }
+function capCmamLongText(row){
+  const found=[];
+  capWalk(row.raw_cap||{},(key,value,node)=>{
+    const normalized=String(key).toLowerCase();
+    if(normalized==="cmamlongtext"){
+      const text=capScalar(value);
+      if(text)found.push(text);
+    }
+    if(normalized==="valuename"&&String(capScalar(value)).toUpperCase()==="CMAMLONGTEXT"){
+      const text=capScalar(node.value??node["#text"]??"");
+      if(text)found.push(text);
+    }
+  });
+  return [...new Set(found)].join("\n\n");
+}
 function prepareAlert(row) {
   const stateCodes=normalizeStateValues(row);
   const stateNames=stateCodes.map(code=>states.find(([abbr])=>abbr===code)?.[1]).filter(Boolean);
@@ -422,7 +437,7 @@ function prepareAlert(row) {
     place += ", "+stateNames.join(", ");
   }
   if(!place&&stateNames.length)place=stateNames.join(", ");
-  const a={...row,stateCodes,state:stateCodes.length===1?stateCodes[0]:"",county:row.county||"",sender:capInfoSenderName(row)||row.sender||"",cmamText:capCmamText(row),blockChannels:capBlockChannels(row),type:normalizeType(row),event:row.headline||row.event||row.event_code||"Emergency Alert",eventName:cleanEventLabel(row.event||row.event_code||"Unspecified event"),eventCode:cleanEventLabel(row.event_code||""),eventKey:(row.event_code||"NO_CODE")+"::"+(row.event||"Unspecified event"),active:isActive(row),time:formatAlertTime(row.issued_at,row),place};
+  const a={...row,stateCodes,state:stateCodes.length===1?stateCodes[0]:"",county:row.county||"",sender:capInfoSenderName(row)||row.sender||"",cmamText:capCmamText(row),cmamLongText:capCmamLongText(row),blockChannels:capBlockChannels(row),type:normalizeType(row),event:row.headline||row.event||row.event_code||"Emergency Alert",eventName:cleanEventLabel(row.event||row.event_code||"Unspecified event"),eventCode:cleanEventLabel(row.event_code||""),eventKey:(row.event_code||"NO_CODE")+"::"+(row.event||"Unspecified event"),active:isActive(row),time:formatAlertTime(row.issued_at,row),place};
   a.priority=isPriorityAlert(a); return a;
 }
 function isTestAlert(a) {
@@ -788,6 +803,7 @@ function render(){
     }
     if(a.eventName)addTextElement(details,"p","Event: "+cleanEventLabel(a.eventName));if(a.eventCode&&a.eventCode!==a.eventName)addTextElement(details,"p","Event code: "+cleanEventLabel(a.eventCode));
     if(a.sender)addTextElement(details,"p","Sender: "+a.sender);
+    if(isFemaMessage&&a.cmamLongText)addTextElement(details,"p","Additional WEA message:\n"+a.cmamLongText);
     if(a.description)addTextElement(details,"p",a.description);
     if(a.instruction)addTextElement(details,"p","Instructions: "+a.instruction);
     const button=document.createElement("button");button.type="button";button.className="details-button";button.textContent="Show details";button.setAttribute("aria-expanded","false");button.addEventListener("click",()=>{const open=details.hidden;details.hidden=!open;button.textContent=open?"Hide details":"Show details";button.setAttribute("aria-expanded",String(open));});
