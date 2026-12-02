@@ -771,6 +771,24 @@ async function drawFallbackBoundary(alert,color){
   }
   return{kind:"none",count:0};
 }
+function renderMapLegend(results){
+  mapLegend.innerHTML="";
+  const present=new Set((results||[]).map(alert=>alert.type||"OTHER"));
+  const ordered=["WEA","EAS","NWS","OTHER"].filter(type=>present.has(type));
+  const labels={WEA:"FEMA IPAWS WEA",EAS:"FEMA IPAWS EAS",NWS:"NWS",OTHER:"Other"};
+  ordered.forEach(type=>{
+    const item=document.createElement("span");
+    item.className="legend-item";
+    const dot=document.createElement("i");
+    dot.className="legend-dot";
+    dot.style.backgroundColor=typeColors[type]||typeColors.OTHER;
+    const label=document.createElement("span");
+    label.textContent=labels[type]||type;
+    item.appendChild(dot);
+    item.appendChild(label);
+    mapLegend.appendChild(item);
+  });
+}
 async function renderMap(results){
   shapeLayer.clearLayers();markerLayer.clearLayers();boundaryLayer.clearLayers();zoomTargets.clear();
   let exactCount=0,countyCount=0,stateCount=0,unmappedCount=0;
