@@ -285,12 +285,27 @@ function normalizeStateValues(row) {
   String(row.county_code||"").toUpperCase().match(/\b[A-Z]{2}Z\d{3}\b/g)?.forEach(code=>{ const m=states.find(([postal])=>postal===code.slice(0,2)); if(m)found.add(m[0]); });
   return [...found];
 }
+function isNwsOrigin(row){
+  const source=String(row.source||"");
+  const capSenders=[];
+  capWalk(row.raw_cap||{},(key,value)=>{
+    if(["sender","sendername"].includes(String(key).toLowerCase())){
+      const valueText=capScalar(value);
+      if(valueText)capSenders.push(valueText);
+    }
+  });
+  // FEMA may carry an NWS-originated WEA. Identify the issuing agency from
+  // the CAP sender ID/name and database sender, not the delivery feed.
+  const metadata=[row.sender,capInfoSenderName(row),...capSenders].filter(Boolean).join(" ");
+  return /\\bNWS\\b|National Weather Service|@[^\\s]*noaa\\.gov\\b|(?:^|[^a-z0-9])w-nws(?:[^a-z0-9]|$)/i.test(metadata)
+    || /\\bNWS\\b/i.test(source);
+}
 function normalizeType(row) {
   const source=String(row.source||"").toUpperCase();
-  const sender=String(row.sender||capInfoSenderName(row)||"").toUpperCase();
   const raw=String(row.alert_type||"").trim().toUpperCase();
-  // The category is the dissemination/originating service, not CAP event codes such as CEM or RWT.
-  if(source.includes("NWS")||sender.includes("NWS")||raw==="NWS")return "NWS";
+  // Origin takes precedence over distribution channel: NWS-issued alerts
+  // delivered through FEMA PublicWEA belong in the NWS activity section.
+  if(isNwsOrigin(row)||raw==="NWS")return "NWS";
   if(source.includes("PUBLICWEA")||source.includes("FEMA WEA")||raw==="WEA")return "WEA";
   if(source.includes("FEMA EAS")||source==="EAS"||raw==="EAS"||raw==="CEM"||raw==="RWT")return "EAS";
   if(source.includes("WEA"))return "WEA";
@@ -646,6 +661,9 @@ function isSuppressedByFemaWea(alert,allAlerts){
   return allAlerts.some(candidate=>candidate!==alert&&candidate.type==="WEA"&&isSameUnderlyingAlert(alert,candidate));
 }
 function isFemaAlert(a){
+  // Do not pull NWS-originated alerts back into FEMA merely because FEMA
+  // was the delivery feed.
+  if(a.type==="NWS")return false;
   return a.type==="WEA"||a.type==="EAS"||String(a.source||"").toUpperCase().includes("FEMA");
 }
 function sectionBaseAlerts(section,sectionView){
@@ -676,26 +694,28 @@ function sectionFilteredAlerts(section,ignoreSectionToggle=false){
 }
 function updateActivityCounts(){
   ["fema","nws"].forEach(section=>{
-    const allActive=sectionBaseAlerts(section,"active").filter(a=>(!stateFilter.value||a.stateCodes.includes(stateFilter.value))&&countyMatchesAlert(a,countyFilter.value));
-    const allArchive=sectionBaseAlerts(section,"archive").filter(a=>(!stateFilter.value||a.stateCodes.includes(stateFilter.value))&&countyMatchesAlert(a,countyFilter.value));
     const activeVisible=sectionFilteredAlertsForCount(section,"active");
     const archiveVisible=sectionFilteredAlertsForCount(section,"archive");
     document.getElementById(section+"ActiveTabCount").textContent=activeVisible.length.toLocaleString();
     document.getElementById(section+"ArchiveTabCount").textContent=archiveVisible.length.toLocaleString();
-    const matchesGlobalFilters=a=>(!typeFilter.value||a.type===typeFilter.value)&&(!eventFilter.value||a.eventKey===eventFilter.value);
-    if(section==="fema"){
-      const hidden=allActive.concat(allArchive).filter(isTestAlert).filter(matchesGlobalFilters).length;
-      document.getElementById("femaHiddenCount").textContent=hidden.toLocaleString()+(hideFemaTests.checked?" hidden":" to reveal");
-    }else{
-      const hidden=allActive.concat(allArchive).filter(a=>!a.priority).filter(matchesGlobalFilters).length;
-      document.getElementById("nwsHiddenCount").textContent=hidden.toLocaleString()+(hideRoutineNws.checked?" hidden":" to reveal");
-    }
+
+    // The hidden/reveal number follows the section's currently selected tab.
+    // Keep the section toggle disabled while calculating so hidden alerts are
+    // included, but retain state, county, category, event, and archive-date filters.
+    const currentView=sectionViews[section];
+    const candidates=sectionFilteredAlertsForCount(section,currentView,true);
+    const hidden=section==="fema"
+      ? candidates.filter(isTestAlert).length
+      : candidates.filter(a=>!a.priority).length;
+    const toggle=section==="fema"?hideFemaTests:hideRoutineNws;
+    document.getElementById(section+"HiddenCount").textContent=
+      hidden.toLocaleString()+(toggle.checked?" hidden":" to reveal");
   });
 }
-function sectionFilteredAlertsForCount(section,sectionView){
+function sectionFilteredAlertsForCount(section,sectionView,ignoreSectionToggle=false){
   const prior=sectionViews[section];
   sectionViews[section]=sectionView;
-  const result=sectionFilteredAlerts(section);
+  const result=sectionFilteredAlerts(section,ignoreSectionToggle);
   sectionViews[section]=prior;
   return result;
 }
@@ -859,10 +879,10 @@ function renderSection(section){
   if(!listResults.length)addTextElement(targetList,"p",alerts.length?"No alerts match these filters.":"No alerts have been received from the database yet.","empty");
   listResults.forEach(a=>{
     const card=document.createElement("div");card.className="alert "+a.type+(a.active?"":" expired");
-    const title=addTextElement(card,"h3","","alert-heading");const titleButton=document.createElement("button");titleButton.type="button";titleButton.className="alert-title-button";titleButton.textContent=((a.type==="WEA"||a.type==="EAS"||String(a.source||"").toUpperCase().includes("FEMA"))&&a.eventCode?a.eventCode+": ":"")+a.event;titleButton.addEventListener("click",()=>zoomToAlert(a));title.appendChild(titleButton);
+    const title=addTextElement(card,"h3","","alert-heading");const titleButton=document.createElement("button");titleButton.type="button";titleButton.className="alert-title-button";titleButton.textContent=((a.type==="WEA"||a.type==="EAS")&&a.eventCode?a.eventCode+": ":"")+a.event;titleButton.addEventListener("click",()=>zoomToAlert(a));title.appendChild(titleButton);
     addTextElement(card,"div",a.place||"Location unavailable","alert-location");
     const age=addTextElement(card,"div",formatMinutesAgo(a.issued_at),"meta alert-age");age.dataset.issuedAt=a.issued_at||"";
-    const isFemaMessage=a.type==="WEA"||a.type==="EAS"||String(a.source||"").toUpperCase().includes("FEMA");
+    const isFemaMessage=a.type==="WEA"||a.type==="EAS";
     if(isFemaMessage&&a.cmamText){
       addTextElement(card,"p",a.cmamText,"alert-preview");
     }else if(a.type==="NWS"&&String(a.description||"").trim()){
@@ -898,6 +918,7 @@ function renderSection(section){
     }
     if(a.eventName)addTextElement(details,"p","Event: "+cleanEventLabel(a.eventName));if(a.eventCode&&a.eventCode!==a.eventName)addTextElement(details,"p","Event code: "+cleanEventLabel(a.eventCode));
     if(a.sender)addTextElement(details,"p","Sender: "+a.sender);
+    if(a.source)addTextElement(details,"p","Feed/source: "+a.source);
     if(isFemaMessage&&a.cmamLongText)addTextElement(details,"p","Additional WEA message:\n"+a.cmamLongText);
     if(a.description)addTextElement(details,"p",a.description);
     if(a.instruction)addTextElement(details,"p","Instructions: "+a.instruction);
