@@ -96,13 +96,39 @@ button.selected { background:var(--blue); color:white; }
 .alert-title-button:hover { color:var(--blue); }
 .subscribe { background:var(--navy); color:white; border-radius:9px; padding:24px; }
 .subscribe h2 { color:white; }
-.subscribe p { color:#d1deea; font-size:14px; }
-.subscribe-form { display:flex; gap:9px; max-width:600px; }
-.subscribe-form input { flex:1; }
-.subscribe-form button { background:#4b91bd; color:white; }
+.subscribe > p { color:#d1deea; font-size:14px; line-height:1.55; }
+.subscribe-intro { max-width:760px; }
+.subscribe-email-row { max-width:620px; margin:18px 0 20px; }
+.subscribe-email-row label, .subscribe-group-label { color:white; }
+.subscribe-email-row input { background:white; color:#233443; }
+.subscribe-state-row { display:flex; gap:9px; align-items:end; max-width:620px; margin:8px 0 15px; }
+.subscribe-state-row > div { flex:1; }
+.subscribe-state-row select { width:100%; }
+.subscribe-state-row button { white-space:nowrap; background:#4b91bd; color:white; }
+.subscription-state-list { display:grid; gap:12px; margin:12px 0 20px; }
+.subscription-state-card { border:1px solid rgba(255,255,255,.25); background:rgba(255,255,255,.07); border-radius:7px; padding:14px; }
+.subscription-state-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:10px; }
+.subscription-state-heading h3 { margin:0; color:white; font-size:15px; }
+.subscription-remove { padding:5px 9px; background:rgba(255,255,255,.15); color:white; font-size:11px; }
+.subscription-check { display:flex; align-items:flex-start; gap:9px; margin:8px 0; color:#f1f5f8; font-size:13px; font-weight:normal; line-height:1.4; }
+.subscription-check input { width:auto; margin:2px 0 0; accent-color:#70b5df; }
+.subscription-county-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:2px 14px; padding:10px 0 0 24px; max-height:260px; overflow:auto; }
+.subscription-empty { color:#d1deea; border:1px dashed rgba(255,255,255,.35); border-radius:7px; padding:15px; font-size:13px; }
+.subscription-preferences { border-top:1px solid rgba(255,255,255,.22); padding-top:16px; margin-top:16px; }
+.subscription-preferences .subscription-check { margin:10px 0; }
+.subscription-submit { margin-top:18px; background:#7b8995; color:white; cursor:not-allowed; opacity:.85; }
+.subscribe-notice { margin:9px 0 22px; padding:12px 15px; border:1px solid #d6b66a; border-radius:7px; background:#fff8e7; color:#674d16; font-size:13px; line-height:1.5; }
 .note { font-size:11px; color:#d1deea; margin-top:12px; }
 footer { padding:20px; color:var(--muted); font-size:12px; }
-@media(max-width:650px) { .stats { grid-template-columns:1fr 1fr; } .filters { grid-template-columns:1fr; } .subscribe-form { flex-direction:column; } #map { height:300px; } header h1 { font-size:22px; } }
+@media(max-width:650px) {
+  .stats { grid-template-columns:1fr 1fr; }
+  .filters { grid-template-columns:1fr; }
+  .subscribe-state-row { flex-direction:column; align-items:stretch; }
+  .subscribe-state-row button { width:100%; }
+  .subscription-county-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #map { height:300px; }
+  header h1 { font-size:22px; }
+}
 </style>
 </head>
 <body>
@@ -176,12 +202,50 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
       <div class="pagination" id="nwsPagination" hidden aria-label="NWS alert pages"></div>
     </div>
   </section>
-  <section class="subscribe">
-    <h2>Get email alerts</h2>
-    <p>Sign up for customized emergency alert notifications by state, county, and alert type.</p>
-    <form class="subscribe-form" id="subscribeForm"><input type="email" placeholder="Enter your email address" required><button type="submit">Sign up</button></form>
-    <p class="note">Subscription registration is not yet connected. This feature will be activated in a later development stage.</p>
+  <section class="subscribe" aria-labelledby="subscribeHeading">
+    <h2 id="subscribeHeading">Get Email Alerts</h2>
+    <p class="subscribe-intro">Sign up for customized emergency alert notifications based on the states, Washington, D.C., and U.S. territories you choose. This service will send FEMA IPAWS alerts, including Wireless Emergency Alerts (WEA) and Emergency Alert System (EAS) alerts. County selections also include applicable statewide alerts.</p>
+
+    <form id="subscribeForm">
+      <div class="subscribe-email-row">
+        <label for="subscriberEmail">EMAIL ADDRESS</label>
+        <input type="email" id="subscriberEmail" name="email" placeholder="Enter your email address" autocomplete="email">
+      </div>
+
+      <div>
+        <label class="subscribe-group-label" for="subscriptionStateSelect">SELECT A STATE OR U.S. JURISDICTION</label>
+        <div class="subscribe-state-row">
+          <div>
+            <select id="subscriptionStateSelect">
+              <option value="">Choose a state, D.C., or territory...</option>
+            </select>
+          </div>
+          <button type="button" id="addSubscriptionState">Add jurisdiction</button>
+        </div>
+      </div>
+
+      <label class="subscription-check subscription-nationwide">
+        <input type="checkbox" id="subscriptionNationwide">
+        <span><strong>All U.S. jurisdictions — nationwide alerts</strong><br><span class="meta">Includes all 50 states, Washington, D.C., Puerto Rico, Guam, the U.S. Virgin Islands, American Samoa, and the Northern Mariana Islands.</span></span>
+      </label>
+
+      <div id="subscriptionStateList" class="subscription-state-list" aria-live="polite">
+        <div class="subscription-empty">No jurisdictions selected yet. Choose a state, D.C., or a U.S. territory above, or select nationwide coverage.</div>
+      </div>
+
+      <div class="subscription-preferences">
+        <div class="subscribe-group-label">ALERT PREFERENCES</div>
+        <label class="subscription-check"><input type="checkbox" checked> FEMA IPAWS Wireless Emergency Alerts (WEA)</label>
+        <label class="subscription-check"><input type="checkbox" checked> FEMA IPAWS Emergency Alert System (EAS)</label>
+        <label class="subscription-check"><input type="checkbox"> Include test alerts (such as RWT, RMT, and DMO)</label>
+        <label class="subscription-check"><input type="checkbox" checked> Include meaningful alert updates</label>
+        <label class="subscription-check"><input type="checkbox" checked> Include alert cancellations</label>
+      </div>
+
+      <button type="submit" class="subscription-submit" disabled>Subscriptions coming soon</button>
+    </form>
   </section>
+  <p class="subscribe-notice" role="note"><strong>In development — not available for public use yet.</strong> Email subscriptions are still being built and are not accepting registrations at this time.</p>
 </main>
 <footer>Independent public-information project. Not affiliated with FEMA or any government agency. Always follow official emergency instructions.</footer>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -197,10 +261,13 @@ const states = [
 ["MO","Missouri"],["MT","Montana"],["NE","Nebraska"],["NV","Nevada"],["NH","New Hampshire"],["NJ","New Jersey"],["NM","New Mexico"],["NY","New York"],
 ["NC","North Carolina"],["ND","North Dakota"],["OH","Ohio"],["OK","Oklahoma"],["OR","Oregon"],["PA","Pennsylvania"],["RI","Rhode Island"],["SC","South Carolina"],
 ["SD","South Dakota"],["TN","Tennessee"],["TX","Texas"],["UT","Utah"],["VT","Vermont"],["VA","Virginia"],["WA","Washington"],["WV","West Virginia"],
-["WI","Wisconsin"],["WY","Wyoming"]
+["WI","Wisconsin"],["WY","Wyoming"],
+["DC","District of Columbia"],["PR","Puerto Rico"],["GU","Guam"],
+["VI","U.S. Virgin Islands"],["AS","American Samoa"],["MP","Northern Mariana Islands"]
 ];
 const stateFipsToPostal = {
-"01":"AL","02":"AK","04":"AZ","05":"AR","06":"CA","08":"CO","09":"CT","10":"DE","12":"FL","13":"GA","15":"HI","16":"ID","17":"IL","18":"IN","19":"IA","20":"KS","21":"KY","22":"LA","23":"ME","24":"MD","25":"MA","26":"MI","27":"MN","28":"MS","29":"MO","30":"MT","31":"NE","32":"NV","33":"NH","34":"NJ","35":"NM","36":"NY","37":"NC","38":"ND","39":"OH","40":"OK","41":"OR","42":"PA","44":"RI","45":"SC","46":"SD","47":"TN","48":"TX","49":"UT","50":"VT","51":"VA","53":"WA","54":"WV","55":"WI","56":"WY"
+"01":"AL","02":"AK","04":"AZ","05":"AR","06":"CA","08":"CO","09":"CT","10":"DE","12":"FL","13":"GA","15":"HI","16":"ID","17":"IL","18":"IN","19":"IA","20":"KS","21":"KY","22":"LA","23":"ME","24":"MD","25":"MA","26":"MI","27":"MN","28":"MS","29":"MO","30":"MT","31":"NE","32":"NV","33":"NH","34":"NJ","35":"NM","36":"NY","37":"NC","38":"ND","39":"OH","40":"OK","41":"OR","42":"PA","44":"RI","45":"SC","46":"SD","47":"TN","48":"TX","49":"UT","50":"VT","51":"VA","53":"WA","54":"WV","55":"WI","56":"WY",
+"11":"DC","60":"AS","66":"GU","69":"MP","72":"PR","78":"VI"
 };
 const statePostalToFips = Object.fromEntries(Object.entries(stateFipsToPostal).map(([fips,postal])=>[postal,fips]));
 const typeColors = { WEA:"#c04435", EAS:"#28618a", NWS:"#26816f", OTHER:"#6b55a3" };
@@ -1123,7 +1190,166 @@ document.getElementById("refreshPage").addEventListener("click",()=>window.locat
     archiveControls[section].wrap.hidden=false;render();
   });
 });
-document.getElementById("subscribeForm").addEventListener("submit",e=>{e.preventDefault();alert("Email subscriptions will be activated in a future update. Thank you for your interest!");});
+// Public email subscription controls are intentionally disabled until the service launches.
+const subscriptionStateSelect=document.getElementById("subscriptionStateSelect");
+const subscriptionStateList=document.getElementById("subscriptionStateList");
+const subscriptionStates=new Map();
+let subscriptionCountyCatalog=[];
+async function loadSubscriptionCountyCatalog(){
+  if(subscriptionCountyCatalog.length)return subscriptionCountyCatalog;
+  const data=await loadCountyGeoJSON();
+  subscriptionCountyCatalog=data.features.map(feature=>{
+    const fips=countyFeatureId(feature);
+    const stateFips=String(feature.properties?.STATE||fips.slice(0,2)).padStart(2,"0");
+    const state=stateFipsToPostal[stateFips];
+    const stateName=states.find(([code])=>code===state)?.[1]||"";
+    return {fips,name:String(feature.properties?.NAME||"County"),state,stateName};
+  }).filter(county=>county.fips.length===5&&county.state)
+    .sort((a,b)=>a.name.localeCompare(b.name));
+  return subscriptionCountyCatalog;
+}
+function subscriptionAreaUnit(stateCode){
+  return ({PR:"municipality",GU:"village",VI:"district",AS:"district",MP:"municipality",DC:"district"})[stateCode]||"county";
+}
+function syncSubscriptionNationwide(){
+  const toggle=document.getElementById("subscriptionNationwide");
+  if(!toggle)return;
+  toggle.checked=subscriptionStates.size===states.length&&states.every(([code])=>{
+    const selection=subscriptionStates.get(code);
+    return selection&&selection.all;
+  });
+}
+function renderSubscriptionStates(){
+  subscriptionStateList.innerHTML="";
+  if(!subscriptionStates.size){
+    const empty=document.createElement("div");
+    empty.className="subscription-empty";
+    empty.textContent="No states selected yet. Choose a state above to select statewide coverage or individual counties.";
+    subscriptionStateList.appendChild(empty);
+    return;
+  }
+  subscriptionStates.forEach((selection,stateCode)=>{
+    const stateName=states.find(([code])=>code===stateCode)?.[1]||stateCode;
+    const card=document.createElement("section");
+    card.className="subscription-state-card";
+    const heading=document.createElement("div");
+    heading.className="subscription-state-heading";
+    const title=document.createElement("h3");
+    title.textContent=stateName;
+    const remove=document.createElement("button");
+    remove.type="button";
+    remove.className="subscription-remove";
+    remove.textContent="Remove";
+    remove.addEventListener("click",()=>{
+      subscriptionStates.delete(stateCode);
+      renderSubscriptionStates();
+      syncSubscriptionNationwide();
+      refreshSubscriptionStateOptions();
+    });
+    heading.append(title,remove);
+    card.appendChild(heading);
+
+    const statewideLabel=document.createElement("label");
+    statewideLabel.className="subscription-check";
+    const statewide=document.createElement("input");
+    statewide.type="checkbox";
+    statewide.checked=selection.all;
+    statewide.addEventListener("change",()=>{
+      selection.all=statewide.checked;
+      if(selection.all)selection.counties.clear();
+      renderSubscriptionStates();
+    });
+    const statewideText=document.createElement("span");
+    statewideText.textContent=`All ${stateName} counties / statewide alerts`;
+    statewideLabel.append(statewide,statewideText);
+    card.appendChild(statewideLabel);
+
+    if(!selection.all){
+      const countyGrid=document.createElement("div");
+      countyGrid.className="subscription-county-grid";
+      const counties=subscriptionCountyCatalog.filter(county=>county.state===stateCode);
+      if(!counties.length){
+        const unavailable=document.createElement("p");
+        unavailable.className="meta";
+        unavailable.textContent="Local-area choices are temporarily unavailable. You can still select coverage for the entire jurisdiction.";
+        countyGrid.appendChild(unavailable);
+      }
+      counties.forEach(county=>{
+        const label=document.createElement("label");
+        label.className="subscription-check";
+        const checkbox=document.createElement("input");
+        checkbox.type="checkbox";
+        checkbox.checked=selection.counties.has(county.fips);
+        checkbox.addEventListener("change",()=>{
+          if(checkbox.checked)selection.counties.add(county.fips);
+          else selection.counties.delete(county.fips);
+        });
+        const text=document.createElement("span");
+        text.textContent=county.name+" "+(subscriptionAreaUnit(stateCode)==="county"?"County":subscriptionAreaUnit(stateCode)[0].toUpperCase()+subscriptionAreaUnit(stateCode).slice(1));
+        label.append(checkbox,text);
+        countyGrid.appendChild(label);
+      });
+      card.appendChild(countyGrid);
+    }
+    subscriptionStateList.appendChild(card);
+  });
+  syncSubscriptionNationwide();
+}
+function refreshSubscriptionStateOptions(){
+  const previous=subscriptionStateSelect.value;
+  subscriptionStateSelect.innerHTML='<option value="">Choose a state...</option>';
+  states.filter(([code])=>!subscriptionStates.has(code)).forEach(([code,name])=>{
+    const option=document.createElement("option");
+    option.value=code;
+    option.textContent=name;
+    subscriptionStateSelect.appendChild(option);
+  });
+  if([...subscriptionStateSelect.options].some(option=>option.value===previous)){
+    subscriptionStateSelect.value=previous;
+  }
+}
+document.getElementById("subscriptionNationwide").addEventListener("change",event=>{
+  subscriptionStates.clear();
+  if(event.target.checked){
+    states.forEach(([code])=>subscriptionStates.set(code,{all:true,counties:new Set()}));
+  }
+  renderSubscriptionStates();
+  refreshSubscriptionStateOptions();
+});
+document.getElementById("addSubscriptionState").addEventListener("click",async()=>{
+  const stateCode=subscriptionStateSelect.value;
+  if(!stateCode||subscriptionStates.has(stateCode))return;
+  const addButton=document.getElementById("addSubscriptionState");
+  addButton.disabled=true;
+  const oldText=addButton.textContent;
+  addButton.textContent="Loading counties…";
+  try{
+    await loadSubscriptionCountyCatalog();
+    subscriptionStates.set(stateCode,{all:true,counties:new Set()});
+    renderSubscriptionStates();
+    refreshSubscriptionStateOptions();
+  }catch(error){
+    console.warn("Could not load subscription county choices:",error);
+    const message=document.createElement("p");
+    message.className="meta";
+    message.textContent="County information could not be loaded. Please try again.";
+    subscriptionStateList.appendChild(message);
+  }finally{
+    addButton.disabled=false;
+    addButton.textContent=oldText;
+  }
+});
+function initializeSubscriptionStateChoices(){
+  states.forEach(([code,name])=>{
+    const option=document.createElement("option");
+    option.value=code;
+    option.textContent=name;
+    subscriptionStateSelect.appendChild(option);
+  });
+}
+initializeSubscriptionStateChoices();
+refreshSubscriptionStateOptions();
+renderSubscriptionStates();
 updateClock();setInterval(updateClock,1000);
 updateAlertAges();setInterval(updateAlertAges,30000);
 loadAlerts();runHealthChecks();setInterval(()=>{loadAlerts();runHealthChecks();},120000);
