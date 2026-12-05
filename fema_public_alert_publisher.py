@@ -6,7 +6,8 @@ Fetches CAP alerts from the FEMA EAS and FEMA PublicWEA recent feeds and
 upserts them into the public.alerts Supabase table.
 
 This script is intentionally separate from the existing GlobalEAS/email
-monitor. It does not contact GlobalEAS and does not send email.
+monitor. It does not contact GlobalEAS or send email directly. When configured,
+it securely hands FEMA CAP records to the separate public subscription Worker.
 
 Required environment variables:
   SUPABASE_URL
@@ -23,6 +24,8 @@ Optional environment variables:
   USER_AGENT=FEMA-IPAWS-Public-Alert-Publisher/1.0
   LOG_LEVEL=INFO
   SUPABASE_WRITE_TEST_ENABLED=false  # temporary database write test
+  SUBSCRIPTION_WORKER_URL=https://ipaws-email-subscriptions.alexhanson1996.workers.dev
+  SUBSCRIPTION_DISPATCH_SECRET=<shared secret configured in GitHub and Cloudflare>
 """
 
 import json
@@ -77,6 +80,15 @@ UPSERT_BATCH_SIZE = 100
 SUPABASE_WRITE_TEST_ENABLED = os.getenv(
     "SUPABASE_WRITE_TEST_ENABLED", "false"
 ).lower() in {"1", "true", "yes"}
+
+# Optional secure handoff to the public email-subscription Worker.
+SUBSCRIPTION_WORKER_URL = os.getenv(
+    "SUBSCRIPTION_WORKER_URL",
+    "https://ipaws-email-subscriptions.alexhanson1996.workers.dev",
+).strip().rstrip("/")
+SUBSCRIPTION_DISPATCH_SECRET = os.getenv(
+    "SUBSCRIPTION_DISPATCH_SECRET", ""
+).strip()
 
 US_STATE_FIPS = {
     "01": "Alabama", "02": "Alaska", "04": "Arizona",
@@ -708,6 +720,88 @@ def supabase_upsert(records):
     return total
 
 
+def notify_subscription_worker(records):
+    """Hand freshly fetched FEMA CAP records to the subscriber delivery Worker."""
+    if not records:
+        log.info("No FEMA records to pass to the email-subscription service.")
+        return 0
+
+    if not SUBSCRIPTION_DISPATCH_SECRET:
+        log.warning(
+            "Subscription delivery is not configured: "
+            "SUBSCRIPTION_DISPATCH_SECRET is missing. No subscriber emails sent."
+        )
+        return 0
+
+    if not SUBSCRIPTION_WORKER_URL.startswith("https://"):
+        raise RuntimeError("SUBSCRIPTION_WORKER_URL must begin with https://.")
+
+    endpoint = SUBSCRIPTION_WORKER_URL + "/api/dispatch-alerts"
+    total_sent = 0
+
+    # Keep each request bounded; the Worker accepts up to 200 records.
+    for start in range(0, len(records), 100):
+        batch = records[start:start + 100]
+        body = json.dumps(
+            {"alerts": batch}, ensure_ascii=False
+        ).encode("utf-8")
+        request = urllib.request.Request(
+            endpoint,
+            data=body,
+            headers={
+                "Authorization": f"Bearer {SUBSCRIPTION_DISPATCH_SECRET}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": USER_AGENT,
+            },
+            method="POST",
+        )
+
+        try:
+            with urllib.request.urlopen(
+                request, timeout=max(REQUEST_TIMEOUT, 60)
+            ) as response:
+                response_body = response.read().decode("utf-8", errors="replace")
+                if response.status not in (200, 201, 202):
+                    raise RuntimeError(
+                        f"Subscription Worker returned HTTP {response.status}: "
+                        f"{response_body}"
+                    )
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise RuntimeError(
+                f"Subscription Worker dispatch failed (HTTP {exc.code}): {detail}"
+            ) from exc
+        except urllib.error.URLError as exc:
+            raise RuntimeError(
+                f"Could not reach subscription Worker: {exc}"
+            ) from exc
+
+        try:
+            result = json.loads(response_body) if response_body else {}
+        except json.JSONDecodeError:
+            result = {}
+
+        batch_sent = int(result.get("emails_sent", 0) or 0)
+        total_sent += batch_sent
+        log.info(
+            "Subscription Worker processed batch: %d alert(s), %d email(s) sent, "
+            "%d skipped, %d failed.",
+            len(batch),
+            batch_sent,
+            int(result.get("skipped", 0) or 0),
+            int(result.get("failed", 0) or 0),
+        )
+
+        if int(result.get("failed", 0) or 0) > 0:
+            raise RuntimeError(
+                "Subscription Worker reported one or more failed subscriber deliveries. "
+                "The next scheduled publisher run will retry eligible failed deliveries."
+            )
+
+    return total_sent
+
+
 def reconcile_referenced_alerts(records):
     """Archive earlier CAP messages explicitly superseded or cancelled by new messages."""
     endpoint = f"{SUPABASE_URL}/rest/v1/{SUPABASE_TABLE}"
@@ -851,7 +945,8 @@ def main():
     log.info(
         "Starting FEMA-only public alert publisher. "
         "FEMA EAS=%s (lookback=%d min); FEMA WEA=%s (lookback=%d min). "
-        "GlobalEAS is not contacted. Email delivery is not performed.",
+        "GlobalEAS is not contacted. Subscriber email delivery is delegated "
+        "to the separate subscription Worker when configured.",
         "enabled" if FEMA_EAS_ENABLED else "disabled",
         FEMA_EAS_LOOKBACK_MINUTES,
         "enabled" if FEMA_WEA_ENABLED else "disabled",
@@ -861,14 +956,15 @@ def main():
     records = fetch_all_fema_alerts()
     published = supabase_upsert(records)
     reconciled = reconcile_referenced_alerts(records)
+    subscriber_emails = notify_subscription_worker(records)
 
     if SUPABASE_WRITE_TEST_ENABLED:
         run_supabase_write_test()
 
     log.info(
         "Publisher run complete: %d unique FEMA alert(s) upserted; "
-        "%d earlier alert(s) cancelled or superseded.",
-        published, reconciled,
+        "%d earlier alert(s) cancelled or superseded; %d subscriber email(s) sent.",
+        published, reconciled, subscriber_emails,
     )
 
 
