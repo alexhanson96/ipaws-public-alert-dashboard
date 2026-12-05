@@ -21,6 +21,12 @@ header h1 { margin:0; font-size:27px; letter-spacing:.5px; }
 .site-title-reset:hover { color:#dceaf5; text-decoration:underline; text-underline-offset:5px; }
 .panel-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:15px; }
 .panel-heading h2 { margin:0; }
+.collapse-heading { display:flex; align-items:center; justify-content:flex-start; gap:10px; margin:0 0 15px; }
+.collapse-heading h2 { margin:0; }
+.collapse-toggle { flex:0 0 auto; padding:5px 9px; font-size:11px; background:#e8eef3; color:var(--navy); }
+.collapsible-content[hidden] { display:none !important; }
+.map-legend-toggle { display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-weight:normal; margin:0; }
+.map-legend-toggle input { width:auto; margin:0; }
 #resetFilters, #refreshPage { padding:8px 12px; font-size:12px; }
 .header-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:12px; }
 .health-panel { display:flex; flex-wrap:wrap; gap:8px 13px; align-items:center; padding:8px 11px; border:1px solid rgba(255,255,255,.22); border-radius:7px; background:rgba(255,255,255,.08); font-size:11px; }
@@ -159,14 +165,17 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
       <div><label for="eventFilter">EVENT TYPE</label><select id="eventFilter"><option value="">All event types</option></select></div>
     </div>
   </section>
-  <section class="panel">
-    <h2>National alert map</h2>
-    <div id="map"></div>
-    <div class="map-legend" id="mapLegend" aria-label="Map alert category legend"></div>
-    <p class="meta" id="mapNote">Alert-provided shapes are shown when available. Otherwise, the map uses county or state boundaries when the location can be reliably identified.</p>
+  <section class="panel" id="mapPanel">
+    <div class="collapse-heading"><button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="mapContent">− Collapse</button><h2>National alert map</h2></div>
+    <div id="mapContent" class="collapsible-content">
+      <div id="map"></div>
+      <div class="map-legend" id="mapLegend" aria-label="Map alert category legend"></div>
+      <p class="meta" id="mapNote">Alert-provided shapes are shown when available. Otherwise, the map uses county or state boundaries when the location can be reliably identified.</p>
+    </div>
   </section>
   <section class="panel">
-    <h2>Alert Activity - FEMA IPAWS</h2>
+    <div class="collapse-heading"><button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="femaActivityContent">− Collapse</button><h2>Alert Activity - FEMA IPAWS</h2></div>
+    <div id="femaActivityContent" class="collapsible-content">
     <div class="activity-tabs">
       <button type="button" id="femaActiveTab" class="selected">Active Alerts (<span id="femaActiveTabCount">0</span>)</button>
       <button type="button" id="femaArchiveTab">Archived Alerts (<span id="femaArchiveTabCount">0</span>)</button>
@@ -182,9 +191,11 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
     </div>
     <div id="femaAlertList"></div>
     <div class="pagination" id="femaPagination" hidden aria-label="FEMA IPAWS alert pages"></div>
+    </div>
 
     <div class="activity-section">
-      <h2>Alert Activity - NWS</h2>
+      <div class="collapse-heading"><button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="nwsActivityContent">− Collapse</button><h2>Alert Activity - NWS</h2></div>
+      <div id="nwsActivityContent" class="collapsible-content">
       <div class="activity-tabs">
         <button type="button" id="nwsActiveTab" class="selected">Active Alerts (<span id="nwsActiveTabCount">0</span>)</button>
         <button type="button" id="nwsArchiveTab">Archived Alerts (<span id="nwsArchiveTabCount">0</span>)</button>
@@ -200,10 +211,12 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
       </div>
       <div id="nwsAlertList"></div>
       <div class="pagination" id="nwsPagination" hidden aria-label="NWS alert pages"></div>
+      </div>
     </div>
   </section>
   <section class="subscribe" aria-labelledby="subscribeHeading">
-    <h2 id="subscribeHeading">Get Email Alerts</h2>
+    <div class="collapse-heading"><button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="subscribeContent">− Collapse</button><h2 id="subscribeHeading">Get Email Alerts</h2></div>
+    <div id="subscribeContent" class="collapsible-content">
     <p class="subscribe-intro">Sign up for customized emergency alert notifications based on the states, Washington, D.C., and U.S. territories you choose. This service will send FEMA IPAWS alerts, including Wireless Emergency Alerts (WEA) and Emergency Alert System (EAS) alerts. County selections also include applicable statewide alerts.</p>
 
     <form id="subscribeForm">
@@ -244,6 +257,7 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
 
       <button type="submit" class="subscription-submit" disabled>Subscriptions coming soon</button>
     </form>
+    </div>
   </section>
   <p class="subscribe-notice" role="note"><strong>In development — not available for public use yet.</strong> Email subscriptions are still being built and are not accepting registrations at this time.</p>
 </main>
@@ -272,6 +286,7 @@ const stateFipsToPostal = {
 const statePostalToFips = Object.fromEntries(Object.entries(stateFipsToPostal).map(([fips,postal])=>[postal,fips]));
 const typeColors = { WEA:"#c04435", EAS:"#28618a", NWS:"#26816f", OTHER:"#6b55a3" };
 const categoryOrder = ["WEA","EAS","NWS"];
+const mapCategoryVisibility = {WEA:true,EAS:true,NWS:true,OTHER:true};
 let alerts = [];
 let recentAlerts = [];
 const archiveCache = { fema:new Map(), nws:new Map() };
@@ -337,6 +352,20 @@ L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution:
 const shapeLayer = L.layerGroup().addTo(map);
 const markerLayer = L.layerGroup().addTo(map);
 const boundaryLayer = L.layerGroup().addTo(map);
+
+// Each major dashboard area starts expanded and can be independently collapsed.
+document.querySelectorAll(".collapse-toggle").forEach(button=>{
+  button.addEventListener("click",()=>{
+    const content=document.getElementById(button.getAttribute("aria-controls"));
+    const willExpand=content.hidden;
+    content.hidden=!willExpand;
+    button.setAttribute("aria-expanded",String(willExpand));
+    button.textContent=willExpand?"− Collapse":"+ Expand";
+    if(willExpand&&content.id==="mapContent"){
+      requestAnimationFrame(()=>map.invalidateSize());
+    }
+  });
+});
 
 function asArray(value) {
   if (value == null || value === "") return [];
@@ -853,7 +882,7 @@ function updateTypeFilters(){
 function filteredMapAlerts(){
   const fema=sectionFilteredAlerts("fema"),nws=sectionFilteredAlerts("nws");
   const unique=new Map();[...fema,...nws].forEach(a=>unique.set(String(a.cap_identifier||a.id),a));
-  return [...unique.values()];
+  return [...unique.values()].filter(alert=>mapCategoryVisibility[alert.type||"OTHER"]!==false);
 }
 function addTextElement(parent,tag,text,className){const e=document.createElement(tag);e.textContent=text;if(className)e.className=className;parent.appendChild(e);return e;}
 function popupFor(alert){const p=document.createElement("div");p.className="map-popup";addTextElement(p,"h3",alert.event);addTextElement(p,"p",alert.place||"Location description unavailable");addTextElement(p,"p",alert.type+" · "+alertStatusLabel(alert),"popup-type");addTextElement(p,"p","Issued:\n"+formatAlertTime(alert.issued_at,alert));addTextElement(p,"p","Expires:\n"+formatAlertTime(alert.expires_at,alert));if(["cancelled","updated"].includes(String(alert.status||"").toLowerCase()))addTextElement(p,"p",(alert.status==="cancelled"?"Cancelled":"Superseded")+" at:\n"+formatAlertTime(alert.updated_at,alert));return p;}
@@ -911,19 +940,25 @@ async function drawFallbackBoundary(alert,color){
 }
 function renderMapLegend(results){
   mapLegend.innerHTML="";
-  const present=new Set((results||[]).map(alert=>alert.type||"OTHER"));
-  const ordered=["WEA","EAS","NWS","OTHER"].filter(type=>present.has(type));
+  const present=new Set(["WEA","EAS","NWS",...(results||[]).map(alert=>alert.type||"OTHER")]);
   const labels={WEA:"FEMA IPAWS WEA",EAS:"FEMA IPAWS EAS",NWS:"NWS",OTHER:"Other"};
-  ordered.forEach(type=>{
-    const item=document.createElement("span");
-    item.className="legend-item";
+  ["WEA","EAS","NWS","OTHER"].filter(type=>present.has(type)).forEach(type=>{
+    const item=document.createElement("label");
+    item.className="legend-item map-legend-toggle";
+    const checkbox=document.createElement("input");
+    checkbox.type="checkbox";
+    checkbox.checked=mapCategoryVisibility[type]!==false;
+    checkbox.setAttribute("aria-label","Show "+labels[type]+" on map");
+    checkbox.addEventListener("change",()=>{
+      mapCategoryVisibility[type]=checkbox.checked;
+      renderMap(filteredMapAlerts());
+    });
     const dot=document.createElement("i");
     dot.className="legend-dot";
     dot.style.backgroundColor=typeColors[type]||typeColors.OTHER;
     const label=document.createElement("span");
     label.textContent=labels[type]||type;
-    item.appendChild(dot);
-    item.appendChild(label);
+    item.append(checkbox,dot,label);
     mapLegend.appendChild(item);
   });
 }
@@ -1050,10 +1085,11 @@ function render(){
   updateActivityCounts();
   renderSection("fema");
   renderSection("nws");
-  const mapResults=filteredMapAlerts();
-  renderMapLegend(mapResults);
-  // The map shows the combined FEMA and NWS results from the two independent activity sections.
-  renderMap(mapResults);
+  const femaMapResults=sectionFilteredAlerts("fema"),nwsMapResults=sectionFilteredAlerts("nws");
+  const allMapResults=[...new Map([...femaMapResults,...nwsMapResults].map(a=>[String(a.cap_identifier||a.id),a])).values()];
+  renderMapLegend(allMapResults);
+  // The map shows only checked categories; activity lists remain independent.
+  renderMap(filteredMapAlerts());
 }
 const healthState={fema:null,nws:null,supabase:null,github:null};
 function setHealthItem(name,ok){
@@ -1224,7 +1260,7 @@ function renderSubscriptionStates(){
   if(!subscriptionStates.size){
     const empty=document.createElement("div");
     empty.className="subscription-empty";
-    empty.textContent="No states selected yet. Choose a state above to select statewide coverage or individual counties.";
+    empty.textContent="No jurisdictions selected yet. Choose a state, D.C., or territory above to select statewide coverage or individual local areas.";
     subscriptionStateList.appendChild(empty);
     return;
   }
@@ -1264,7 +1300,7 @@ function renderSubscriptionStates(){
     statewideLabel.append(statewide,statewideText);
     card.appendChild(statewideLabel);
 
-    if(!selection.all){
+    {
       const countyGrid=document.createElement("div");
       countyGrid.className="subscription-county-grid";
       const counties=subscriptionCountyCatalog.filter(county=>county.state===stateCode);
@@ -1280,6 +1316,7 @@ function renderSubscriptionStates(){
         const checkbox=document.createElement("input");
         checkbox.type="checkbox";
         checkbox.checked=selection.counties.has(county.fips);
+        checkbox.disabled=selection.all;
         checkbox.addEventListener("change",()=>{
           if(checkbox.checked)selection.counties.add(county.fips);
           else selection.counties.delete(county.fips);
@@ -1325,7 +1362,7 @@ document.getElementById("addSubscriptionState").addEventListener("click",async()
   addButton.textContent="Loading counties…";
   try{
     await loadSubscriptionCountyCatalog();
-    subscriptionStates.set(stateCode,{all:true,counties:new Set()});
+    subscriptionStates.set(stateCode,{all:false,counties:new Set()});
     renderSubscriptionStates();
     refreshSubscriptionStateOptions();
   }catch(error){
