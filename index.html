@@ -475,36 +475,61 @@ function prepareAlert(row) {
   const statePostal=stateCodes.length===1?stateCodes[0]:"";
   const rawArea=String(row.area_description||"").trim();
   const genericArea=/^(affectedarea|affected area|unknown|location unavailable|unspecified|area)$/i.test(rawArea);
-  const areaLabel=genericArea?"":(rawArea===rawArea.toLowerCase()?rawArea.replace(/\b[a-z]/g,char=>char.toUpperCase()):rawArea);
   const coordinateLocation=row.geocode?.coordinate_location||{};
-  const coordinateCity=String(coordinateLocation.city||"").trim();
+  const coordinateCityRaw=String(coordinateLocation.city||"").trim();
   const countyNames=countyFipsFromRow(row).map(code=>countyCatalog.find(c=>c.fips===code)?.name+" County").filter(value=>value&&value!=="undefined County");
   const codeLocation=[...new Set(countyNames)].join(", ");
   const rowCounty=String(row.county||"").trim();
-  const stateLabel=statePostal||String(coordinateLocation.state||"").trim()||stateNames[0]||String(row.state||"").trim();
+  const stateFromValue=value=>states.find(([code,name])=>code.toUpperCase()===String(value||"").trim().toUpperCase()||name.toUpperCase()===String(value||"").trim().toUpperCase())?.[0]||"";
+  const stateCode=statePostal||stateFromValue(coordinateLocation.state)||stateFromValue(row.state)||(stateCodes.length===1?stateCodes[0]:"");
+  const stateName=states.find(([code])=>code===stateCode)?.[1]||"";
+  const stateLabel=stateCode||stateNames.join(", ")||String(coordinateLocation.state||row.state||"").trim();
+  const normalizePlaceText=value=>String(value||"").toLowerCase().replace(/[^a-z0-9]+/g," ").replace(/\s+/g," ").trim();
+  // Some geocoders return a state name as the city (for statewide alerts),
+  // or include the state abbreviation in the city string. Don't repeat it.
+  let coordinateCity=coordinateCityRaw;
+  if(stateCode){
+    const trailingState=new RegExp("(?:,?\\s*)"+stateCode+"$","i");
+    while(trailingState.test(coordinateCity))coordinateCity=coordinateCity.replace(trailingState,"").trim();
+  }
+  if(stateName&&normalizePlaceText(coordinateCity)===normalizePlaceText(stateName))coordinateCity="";
+  if(stateCode&&normalizePlaceText(coordinateCity)===normalizePlaceText(stateCode))coordinateCity="";
   let primaryPlace="";
   if(coordinateCity){
     primaryPlace=coordinateCity+(stateLabel?", "+stateLabel:"");
   } else {
     const countyPlace=codeLocation||rowCounty;
     if(countyPlace)primaryPlace=countyPlace+(stateLabel?", "+stateLabel:"");
+    else if(stateName)primaryPlace=stateName;
     else if(stateLabel)primaryPlace=stateLabel;
   }
 
-  // CAP areaDesc is issuer-supplied context (often a neighborhood, park,
-  // street segment, or intersection), not necessarily a municipality.
-  // Keep it, but only after the best available city/county/state location.
+  // CAP areaDesc is issuer-supplied context. Remove a leading state code
+  // (e.g. "MN City of Rochester") and ignore state-only descriptions.
+  let areaLabel=genericArea?"":(rawArea===rawArea.toLowerCase()?rawArea.replace(/\b[a-z]/g,char=>char.toUpperCase()):rawArea);
+  if(stateCode&&areaLabel)areaLabel=areaLabel.replace(new RegExp("^"+stateCode+"\\s+","i"),"").trim();
+  const normalizedArea=normalizePlaceText(areaLabel);
+  const isStateOnlyArea=!!areaLabel&&(normalizedArea===normalizePlaceText(stateCode)||normalizedArea===normalizePlaceText(stateName)||normalizedArea===normalizePlaceText(stateName+" "+stateCode));
+  if(isStateOnlyArea)areaLabel="";
+
+  // Add useful issuer detail without turning city/state names into
+  // fictitious neighborhoods. Preserve neighborhood and park examples.
   let areaSuffix="";
   if(areaLabel){
-    const normalizedArea=areaLabel.toLowerCase().replace(/[.,]/g," ").replace(/\s+/g," ").trim();
-    const normalizedPrimary=primaryPlace.toLowerCase().replace(/[.,]/g," ").replace(/\s+/g," ").trim();
-    const isAlreadyPrimary=normalizedArea===normalizedPrimary
-      || (coordinateCity&&normalizedArea===coordinateCity.toLowerCase())
-      || countyNames.some(name=>normalizedArea===name.toLowerCase());
+    const normalizedPrimary=normalizePlaceText(primaryPlace);
+    const normalizedCity=normalizePlaceText(coordinateCity);
+    const normalizedAreaNow=normalizePlaceText(areaLabel);
+    const isAlreadyPrimary=normalizedAreaNow===normalizedPrimary
+      || (normalizedCity&&normalizedAreaNow===normalizedCity)
+      || countyNames.some(name=>normalizedAreaNow===normalizePlaceText(name));
     if(!isAlreadyPrimary){
-      if(/\b(neighborhood|district|community)\b/i.test(areaLabel)){
+      if(/^city of\s+/i.test(areaLabel)){
         areaSuffix=areaLabel;
-      } else if(/\b(park|intersection|between|to|near|highway|hwy|street|st\.?|avenue|ave\.?|road|rd\.?|boulevard|blvd\.?|drive|dr\.?|lane|ln\.?|court|ct\.?|route|rte\.?)\b/i.test(areaLabel)){
+      } else if(/\b(neighborhood|district|community)\b/i.test(areaLabel)){
+        areaSuffix=areaLabel;
+      } else if(/\b(between|\bto\b)\b/i.test(areaLabel)){
+        areaSuffix=areaLabel;
+      } else if(/\b(park|intersection|near|highway|hwy|street|st\.?|avenue|ave\.?|road|rd\.?|boulevard|blvd\.?|drive|dr\.?|lane|ln\.?|court|ct\.?|route|rte\.?)\b/i.test(areaLabel)){
         areaSuffix="near "+areaLabel;
       } else {
         areaSuffix=areaLabel+" neighborhood";
