@@ -472,22 +472,48 @@ function capCmamLongText(row){
 function prepareAlert(row) {
   const stateCodes=normalizeStateValues(row);
   const stateNames=stateCodes.map(code=>states.find(([abbr])=>abbr===code)?.[1]).filter(Boolean);
+  const statePostal=stateCodes.length===1?stateCodes[0]:"";
   const rawArea=String(row.area_description||"").trim();
   const genericArea=/^(affectedarea|affected area|unknown|location unavailable|unspecified|area)$/i.test(rawArea);
+  const areaLabel=genericArea?"":(rawArea===rawArea.toLowerCase()?rawArea.replace(/\b[a-z]/g,char=>char.toUpperCase()):rawArea);
   const coordinateLocation=row.geocode?.coordinate_location||{};
-  const localityParts=[];
-  if(coordinateLocation.city)localityParts.push(coordinateLocation.city);
-  if(coordinateLocation.county)localityParts.push(coordinateLocation.county+" County");
-  if(coordinateLocation.state)localityParts.push(coordinateLocation.state);
+  const coordinateCity=String(coordinateLocation.city||"").trim();
   const countyNames=countyFipsFromRow(row).map(code=>countyCatalog.find(c=>c.fips===code)?.name+" County").filter(value=>value&&value!=="undefined County");
   const codeLocation=[...new Set(countyNames)].join(", ");
-  const fallbackParts=[row.county,row.state].filter(value=>value&&!/^(affectedarea|affected area|unknown|location unavailable|unspecified|area)$/i.test(String(value).trim()));
-  let place=(!genericArea?rawArea:"")||([codeLocation,...stateNames].filter(Boolean).join(", "))||localityParts.join(", ")||fallbackParts.join(", ");
-  // NWS zone names such as "Central Highlands" are useful, but need a state
-  // so visitors unfamiliar with the region can place them.
-  if(place&&stateNames.length&&!stateNames.some(name=>place.toLowerCase().includes(name.toLowerCase()))){
-    place += ", "+stateNames.join(", ");
+  const rowCounty=String(row.county||"").trim();
+  const stateLabel=statePostal||String(coordinateLocation.state||"").trim()||stateNames[0]||String(row.state||"").trim();
+  let primaryPlace="";
+  if(coordinateCity){
+    primaryPlace=coordinateCity+(stateLabel?", "+stateLabel:"");
+  } else {
+    const countyPlace=codeLocation||rowCounty;
+    if(countyPlace)primaryPlace=countyPlace+(stateLabel?", "+stateLabel:"");
+    else if(stateLabel)primaryPlace=stateLabel;
   }
+
+  // CAP areaDesc is issuer-supplied context (often a neighborhood, park,
+  // street segment, or intersection), not necessarily a municipality.
+  // Keep it, but only after the best available city/county/state location.
+  let areaSuffix="";
+  if(areaLabel){
+    const normalizedArea=areaLabel.toLowerCase().replace(/[.,]/g," ").replace(/\s+/g," ").trim();
+    const normalizedPrimary=primaryPlace.toLowerCase().replace(/[.,]/g," ").replace(/\s+/g," ").trim();
+    const isAlreadyPrimary=normalizedArea===normalizedPrimary
+      || (coordinateCity&&normalizedArea===coordinateCity.toLowerCase())
+      || countyNames.some(name=>normalizedArea===name.toLowerCase());
+    if(!isAlreadyPrimary){
+      if(/\b(neighborhood|district|community)\b/i.test(areaLabel)){
+        areaSuffix=areaLabel;
+      } else if(/\b(park|intersection|between|to|near|highway|hwy|street|st\.?|avenue|ave\.?|road|rd\.?|boulevard|blvd\.?|drive|dr\.?|lane|ln\.?|court|ct\.?|route|rte\.?)\b/i.test(areaLabel)){
+        areaSuffix="near "+areaLabel;
+      } else {
+        areaSuffix=areaLabel+" neighborhood";
+      }
+    }
+  }
+  let place=primaryPlace;
+  if(areaSuffix)place+=(place?" — ":"")+areaSuffix;
+  if(!place&&areaLabel)place=areaSuffix||areaLabel;
   if(!place&&stateNames.length)place=stateNames.join(", ");
   const a={...row,stateCodes,state:stateCodes.length===1?stateCodes[0]:"",county:row.county||"",sender:capInfoSenderName(row)||row.sender||"",cmamText:capCmamText(row),cmamLongText:capCmamLongText(row),blockChannels:capBlockChannels(row),type:normalizeType(row),event:row.headline||row.event||row.event_code||"Emergency Alert",eventName:cleanEventLabel(row.event||row.event_code||"Unspecified event"),eventCode:cleanEventLabel(row.event_code||""),eventKey:(row.event_code||"NO_CODE")+"::"+(row.event||"Unspecified event"),active:isActive(row),time:formatAlertTime(row.issued_at,row),place};
   a.priority=isPriorityAlert(a); return a;
