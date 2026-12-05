@@ -1,4 +1,3 @@
-
 name: FEMA and NWS Public Alert Publisher
 
 on:
@@ -56,6 +55,8 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SUBSCRIPTION_WORKER_URL: "https://ipaws-email-subscriptions.alexhanson1996.workers.dev"
+          SUBSCRIPTION_DISPATCH_SECRET: ${{ secrets.SUBSCRIPTION_DISPATCH_SECRET }}
           FEMA_EAS_ENABLED: "true"
           FEMA_EAS_LOOKBACK_MINUTES: "25"
           FEMA_WEA_ENABLED: "true"
