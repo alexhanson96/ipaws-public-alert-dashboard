@@ -580,25 +580,16 @@ function prepareAlert(row) {
   const stateCode=statePostal||stateFromValue(coordinateLocation.state)||stateFromValue(row.state)||(stateCodes.length===1?stateCodes[0]:"");
   const stateName=states.find(([code])=>code===stateCode)?.[1]||"";
   const stateLabel=stateCode||stateNames.join(", ")||String(coordinateLocation.state||row.state||"").trim();
-  // Normalize common statewide labels as the state itself, not as a city.
-  // Also keep alert issuer names from being mistaken for geographic locations.
-  const normalizePlaceText=value=>String(value||"").toLowerCase()
-    .replace(/^\s*state of\s+/,"")
-    .replace(/[^a-z0-9]+/g," ").replace(/\s+/g," ").trim();
-  const issuerName=capInfoSenderName(row)||String(row.sender||"").trim();
-  const nonLocationLabels=[issuerName,row.headline,row.event,row.event_code]
-    .map(normalizePlaceText).filter(Boolean);
-  // Some geocoders return a state name (sometimes prefixed with "State of")
-  // as the city, or include the state abbreviation in the city string.
+  const normalizePlaceText=value=>String(value||"").toLowerCase().replace(/[^a-z0-9]+/g," ").replace(/\s+/g," ").trim();
+  // Some geocoders return a state name as the city (for statewide alerts),
+  // or include the state abbreviation in the city string. Don't repeat it.
   let coordinateCity=coordinateCityRaw;
   if(stateCode){
     const trailingState=new RegExp("(?:,?\\s*)"+stateCode+"$","i");
     while(trailingState.test(coordinateCity))coordinateCity=coordinateCity.replace(trailingState,"").trim();
   }
-  const normalizedCoordinateCity=normalizePlaceText(coordinateCity);
-  if((stateName&&normalizedCoordinateCity===normalizePlaceText(stateName))
-    ||(stateCode&&normalizedCoordinateCity===normalizePlaceText(stateCode))
-    ||nonLocationLabels.includes(normalizedCoordinateCity))coordinateCity="";
+  if(stateName&&normalizePlaceText(coordinateCity)===normalizePlaceText(stateName))coordinateCity="";
+  if(stateCode&&normalizePlaceText(coordinateCity)===normalizePlaceText(stateCode))coordinateCity="";
   let primaryPlace="";
   if(coordinateCity){
     primaryPlace=coordinateCity+(stateLabel?", "+stateLabel:"");
@@ -614,16 +605,15 @@ function prepareAlert(row) {
   let areaLabel=genericArea?"":(rawArea===rawArea.toLowerCase()?rawArea.replace(/\b[a-z]/g,char=>char.toUpperCase()):rawArea);
   if(stateCode&&areaLabel)areaLabel=areaLabel.replace(new RegExp("^"+stateCode+"\\s+","i"),"").trim();
   const normalizedArea=normalizePlaceText(areaLabel);
-  const isStateOnlyArea=!!areaLabel&&(
-    normalizedArea===normalizePlaceText(stateCode)
-    ||normalizedArea===normalizePlaceText(stateName)
-    ||normalizedArea===normalizePlaceText(stateName+" "+stateCode)
-  );
-  // A sender/agency label is not an affected-area description.
-  if(isStateOnlyArea||nonLocationLabels.includes(normalizedArea))areaLabel="";
+  const isStateOnlyArea=!!areaLabel&&(normalizedArea===normalizePlaceText(stateCode)||normalizedArea===normalizePlaceText(stateName)||normalizedArea===normalizePlaceText(stateName+" "+stateCode));
+  if(isStateOnlyArea)areaLabel="";
 
-  // Add useful issuer detail without turning city/state names into
-  // fictitious neighborhoods. Preserve neighborhood and park examples.
+  // "Neighborhood" is useful context, but the label itself is redundant.
+  // Keep the place name while dropping that trailing descriptor.
+  areaLabel=areaLabel.replace(/\\s+neighborhood\\s*$/i,"").trim();
+
+  // Add useful issuer-supplied area detail without inventing a geographic
+  // label for values such as agency or program names.
   let areaSuffix="";
   if(areaLabel){
     const normalizedPrimary=normalizePlaceText(primaryPlace);
@@ -642,7 +632,7 @@ function prepareAlert(row) {
       } else if(/\b(park|intersection|near|highway|hwy|street|st\.?|avenue|ave\.?|road|rd\.?|boulevard|blvd\.?|drive|dr\.?|lane|ln\.?|court|ct\.?|route|rte\.?)\b/i.test(areaLabel)){
         areaSuffix="near "+areaLabel;
       } else {
-        areaSuffix=areaLabel+" neighborhood";
+        areaSuffix=areaLabel;
       }
     }
   }
@@ -1048,6 +1038,8 @@ function renderSection(section){
     const card=document.createElement("div");card.className="alert "+a.type+(a.active?"":" expired");
     const title=addTextElement(card,"h3","","alert-heading");const titleButton=document.createElement("button");titleButton.type="button";titleButton.className="alert-title-button";titleButton.textContent=((a.type==="WEA"||a.type==="EAS")&&a.eventCode?a.eventCode+": ":"")+a.event;titleButton.addEventListener("click",()=>zoomToAlert(a));title.appendChild(titleButton);
     addTextElement(card,"div",a.place||"Location unavailable","alert-location");
+    if(a.eventName)addTextElement(card,"div","Event: "+cleanEventLabel(a.eventName),"meta alert-origin");
+    if(a.sender)addTextElement(card,"div","Sender: "+a.sender,"meta alert-origin");
     const age=addTextElement(card,"div",formatMinutesAgo(a.issued_at),"meta alert-age");age.dataset.issuedAt=a.issued_at||"";
     const isFemaMessage=a.type==="WEA"||a.type==="EAS";
     if(isFemaMessage&&a.cmamText){
@@ -1083,8 +1075,7 @@ function renderSection(section){
         channelNote.appendChild(note);
       });
     }
-    if(a.eventName)addTextElement(details,"p","Event: "+cleanEventLabel(a.eventName));if(a.eventCode&&a.eventCode!==a.eventName)addTextElement(details,"p","Event code: "+cleanEventLabel(a.eventCode));
-    if(a.sender)addTextElement(details,"p","Sender: "+a.sender);
+    if(a.eventCode&&a.eventCode!==a.eventName)addTextElement(details,"p","Event code: "+cleanEventLabel(a.eventCode));
     if(a.source)addTextElement(details,"p","Feed/source: "+a.source);
     if(isFemaMessage&&a.cmamLongText)addTextElement(details,"p","Additional WEA message:\n"+a.cmamLongText);
     if(a.description)addTextElement(details,"p",a.description);
