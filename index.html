@@ -580,16 +580,25 @@ function prepareAlert(row) {
   const stateCode=statePostal||stateFromValue(coordinateLocation.state)||stateFromValue(row.state)||(stateCodes.length===1?stateCodes[0]:"");
   const stateName=states.find(([code])=>code===stateCode)?.[1]||"";
   const stateLabel=stateCode||stateNames.join(", ")||String(coordinateLocation.state||row.state||"").trim();
-  const normalizePlaceText=value=>String(value||"").toLowerCase().replace(/[^a-z0-9]+/g," ").replace(/\s+/g," ").trim();
-  // Some geocoders return a state name as the city (for statewide alerts),
-  // or include the state abbreviation in the city string. Don't repeat it.
+  // Normalize common statewide labels as the state itself, not as a city.
+  // Also keep alert issuer names from being mistaken for geographic locations.
+  const normalizePlaceText=value=>String(value||"").toLowerCase()
+    .replace(/^\s*state of\s+/,"")
+    .replace(/[^a-z0-9]+/g," ").replace(/\s+/g," ").trim();
+  const issuerName=capInfoSenderName(row)||String(row.sender||"").trim();
+  const nonLocationLabels=[issuerName,row.headline,row.event,row.event_code]
+    .map(normalizePlaceText).filter(Boolean);
+  // Some geocoders return a state name (sometimes prefixed with "State of")
+  // as the city, or include the state abbreviation in the city string.
   let coordinateCity=coordinateCityRaw;
   if(stateCode){
     const trailingState=new RegExp("(?:,?\\s*)"+stateCode+"$","i");
     while(trailingState.test(coordinateCity))coordinateCity=coordinateCity.replace(trailingState,"").trim();
   }
-  if(stateName&&normalizePlaceText(coordinateCity)===normalizePlaceText(stateName))coordinateCity="";
-  if(stateCode&&normalizePlaceText(coordinateCity)===normalizePlaceText(stateCode))coordinateCity="";
+  const normalizedCoordinateCity=normalizePlaceText(coordinateCity);
+  if((stateName&&normalizedCoordinateCity===normalizePlaceText(stateName))
+    ||(stateCode&&normalizedCoordinateCity===normalizePlaceText(stateCode))
+    ||nonLocationLabels.includes(normalizedCoordinateCity))coordinateCity="";
   let primaryPlace="";
   if(coordinateCity){
     primaryPlace=coordinateCity+(stateLabel?", "+stateLabel:"");
@@ -605,8 +614,13 @@ function prepareAlert(row) {
   let areaLabel=genericArea?"":(rawArea===rawArea.toLowerCase()?rawArea.replace(/\b[a-z]/g,char=>char.toUpperCase()):rawArea);
   if(stateCode&&areaLabel)areaLabel=areaLabel.replace(new RegExp("^"+stateCode+"\\s+","i"),"").trim();
   const normalizedArea=normalizePlaceText(areaLabel);
-  const isStateOnlyArea=!!areaLabel&&(normalizedArea===normalizePlaceText(stateCode)||normalizedArea===normalizePlaceText(stateName)||normalizedArea===normalizePlaceText(stateName+" "+stateCode));
-  if(isStateOnlyArea)areaLabel="";
+  const isStateOnlyArea=!!areaLabel&&(
+    normalizedArea===normalizePlaceText(stateCode)
+    ||normalizedArea===normalizePlaceText(stateName)
+    ||normalizedArea===normalizePlaceText(stateName+" "+stateCode)
+  );
+  // A sender/agency label is not an affected-area description.
+  if(isStateOnlyArea||nonLocationLabels.includes(normalizedArea))areaLabel="";
 
   // Add useful issuer detail without turning city/state names into
   // fictitious neighborhoods. Preserve neighborhood and park examples.
