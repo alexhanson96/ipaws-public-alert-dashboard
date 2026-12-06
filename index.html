@@ -42,6 +42,7 @@ main { padding:25px 18px 45px; }
 .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-bottom:22px; }
 .stat,.panel { background:white; border:1px solid var(--border); border-radius:9px; padding:17px; }
 .stat strong { display:block; font-size:27px; color:var(--navy); }
+.stat .stat-subtext { display:block; margin-top:3px; font-size:11px; line-height:1.25; font-weight:400; color:var(--muted); }
 .stat span { color:var(--muted); font-size:13px; }
 .panel { margin-bottom:20px; }
 h2 { color:var(--navy); font-size:19px; margin:0 0 15px; }
@@ -59,6 +60,8 @@ button.selected { background:var(--blue); color:white; }
 .map-popup h3 { margin:0 0 6px; font-size:14px; color:var(--navy); }
 .map-popup p { margin:4px 0; font-size:12px; line-height:1.4; white-space:pre-line; }
 .map-popup .popup-type { font-weight:bold; }
+.popup-view-alert { margin-top:8px; padding:7px 10px; font-size:12px; background:#e8eef3; color:var(--navy); }
+.map-target-highlight { outline:3px solid #d99a22; outline-offset:2px; }
 .alert { border:1px solid var(--border); border-left:5px solid var(--blue); border-radius:6px; padding:14px; margin-bottom:11px; background:white; }
 .alert.RWT { border-left-color:#8996a3; }
 .alert.WEA { border-left-color:#c04435; }
@@ -151,7 +154,7 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
 </div></header>
 <main>
   <div class="stats">
-    <div class="stat" aria-label="Active IPAWS alerts"><strong id="activeCount">0</strong><span>Active IPAWS Alerts</span></div>
+    <div class="stat" aria-label="Active IPAWS alerts"><strong id="activeCount">0</strong><span>Active IPAWS Alerts</span><small id="activeTestCount" class="stat-subtext" hidden></small></div>
     <div class="stat"><strong id="activeNwsCount">0</strong><span>Active NWS alerts (all types)</span></div>
     <div class="stat"><strong id="archiveCount">0</strong><span>Archived alerts (last 72 hours)</span></div>
     <div class="stat"><strong id="lastRefresh" class="last-refresh-value">Waiting…</strong><span>Last Data Refresh</span></div>
@@ -696,7 +699,12 @@ function isCancellationShell(a) {
 
 function updateCounts(){
   const now=Date.now(),cutoff=now-72*60*60*1000;
-  document.getElementById("activeCount").textContent=alerts.filter(a=>a.active&&isFemaAlert(a)).length;
+  const activeFemaAlerts=alerts.filter(a=>a.active&&isFemaAlert(a));
+  document.getElementById("activeCount").textContent=activeFemaAlerts.length;
+  const activeTests=activeFemaAlerts.filter(isTestAlert).length;
+  const testNote=document.getElementById("activeTestCount");
+  testNote.textContent=activeTests?`includes ${activeTests.toLocaleString()} test message${activeTests===1?"":"s"}`:"";
+  testNote.hidden=activeTests===0;
   document.getElementById("activeNwsCount").textContent=alerts.filter(a=>a.active&&a.type==="NWS").length;
   document.getElementById("archiveCount").textContent=alerts.filter(a=>{
     if(a.active)return false;
@@ -889,7 +897,7 @@ function filteredMapAlerts(){
   return [...unique.values()].filter(alert=>mapCategoryVisibility[alert.type||"OTHER"]!==false);
 }
 function addTextElement(parent,tag,text,className){const e=document.createElement(tag);e.textContent=text;if(className)e.className=className;parent.appendChild(e);return e;}
-function popupFor(alert){const p=document.createElement("div");p.className="map-popup";addTextElement(p,"h3",alert.event);addTextElement(p,"p",alert.place||"Location description unavailable");addTextElement(p,"p",alert.type+" · "+alertStatusLabel(alert),"popup-type");addTextElement(p,"p","Issued:\n"+formatAlertTime(alert.issued_at,alert));addTextElement(p,"p","Expires:\n"+formatAlertTime(alert.expires_at,alert));if(["cancelled","updated"].includes(String(alert.status||"").toLowerCase()))addTextElement(p,"p",(alert.status==="cancelled"?"Cancelled":"Superseded")+" at:\n"+formatAlertTime(alert.updated_at,alert));return p;}
+function popupFor(alert){const p=document.createElement("div");p.className="map-popup";addTextElement(p,"h3",alert.event);addTextElement(p,"p",alert.place||"Location description unavailable");addTextElement(p,"p",alert.type+" · "+alertStatusLabel(alert),"popup-type");addTextElement(p,"p","Issued:\n"+formatAlertTime(alert.issued_at,alert));addTextElement(p,"p","Expires:\n"+formatAlertTime(alert.expires_at,alert));if(["cancelled","updated"].includes(String(alert.status||"").toLowerCase()))addTextElement(p,"p",(alert.status==="cancelled"?"Cancelled":"Superseded")+" at:\n"+formatAlertTime(alert.updated_at,alert));const link=document.createElement("button");link.type="button";link.className="popup-view-alert";link.textContent="View full alert details ↓";link.addEventListener("click",()=>revealAlertInList(alert));p.appendChild(link);return p;}
 function addAlertPopup(layer,alert,latlng,color){L.circleMarker(latlng,{radius:6,color:"#fff",weight:2,fillColor:color,fillOpacity:.95}).bindPopup(popupFor(alert)).addTo(layer);}
 function parseCapPoint(text){if(typeof text!=="string")return null;const p=text.trim().split(",");if(p.length!==2)return null;const lat=Number(p[0].trim()),lng=Number(p[1].trim());if(!Number.isFinite(lat)||!Number.isFinite(lng)||lat< -90||lat>90||lng< -180||lng>180)return null;return[lat,lng];}
 function getAlertGeometry(alert){const polygons=[],circles=[];asArray(alert.polygon).forEach(raw=>{if(typeof raw!=="string")return;const pts=raw.trim().split(/\s+/).map(parseCapPoint).filter(Boolean);if(pts.length>=3)polygons.push(pts);});asArray(alert.circle).forEach(raw=>{if(typeof raw!=="string")return;const p=raw.trim().split(/\s+/);if(p.length!==2)return;const center=parseCapPoint(p[0]),radius=Number(p[1]);if(center&&Number.isFinite(radius)&&radius>0)circles.push({center,radiusMeters:radius});});return{polygons,circles};}
@@ -899,6 +907,51 @@ function zoomToAlert(alert){
   const bounds=zoomTargets.get(alertKey(alert));
   if(bounds&&bounds.isValid()){map.fitBounds(bounds.pad(.18),{maxZoom:9,animate:true});return;}
   mapNote.textContent="No mappable location is available for this alert.";
+}
+function revealAlertInList(alert){
+  const section=alert.type==="NWS"?"nws":"fema";
+  const results=sectionFilteredAlerts(section);
+  const key=alertKey(alert);
+  const index=results.findIndex(item=>alertKey(item)===key);
+  if(index<0){
+    mapNote.textContent="This alert is not currently visible in the activity list. Check the selected filters and Active/Archived tab.";
+    return;
+  }
+
+  const content=document.getElementById(section+"ActivityContent");
+  if(content&&content.hidden){
+    content.hidden=false;
+    const toggle=document.querySelector('.collapse-toggle[aria-controls="'+section+'ActivityContent"]');
+    if(toggle){
+      toggle.setAttribute("aria-expanded","true");
+      toggle.textContent="− Collapse";
+    }
+  }
+
+  if(sectionViews[section]==="active"){
+    sectionPages[section]=Math.floor(index/sectionPageSize)+1;
+  }
+  renderSection(section);
+
+  const list=document.getElementById(section+"AlertList");
+  const card=[...list.querySelectorAll(".alert")].find(item=>item.dataset.alertKey===key);
+  if(!card){
+    mapNote.textContent="The alert could not be located in the activity list.";
+    return;
+  }
+
+  const details=card.querySelector(".alert-details");
+  const button=card.querySelector(".details-button");
+  if(details)details.hidden=false;
+  if(button){
+    button.textContent="Hide details";
+    button.setAttribute("aria-expanded","true");
+  }
+
+  map.closePopup();
+  card.scrollIntoView({behavior:"smooth",block:"center"});
+  card.classList.add("map-target-highlight");
+  window.setTimeout(()=>card.classList.remove("map-target-highlight"),2600);
 }
 
 
@@ -1035,7 +1088,7 @@ function renderSection(section){
   }
   if(!listResults.length)addTextElement(targetList,"p",alerts.length?"No alerts match these filters.":"No alerts have been received from the database yet.","empty");
   listResults.forEach(a=>{
-    const card=document.createElement("div");card.className="alert "+a.type+(a.active?"":" expired");
+    const card=document.createElement("div");card.className="alert "+a.type+(a.active?"":" expired");card.dataset.alertKey=alertKey(a);
     const title=addTextElement(card,"h3","","alert-heading");const titleButton=document.createElement("button");titleButton.type="button";titleButton.className="alert-title-button";titleButton.textContent=((a.type==="WEA"||a.type==="EAS")&&a.eventCode?a.eventCode+": ":"")+a.event;titleButton.addEventListener("click",()=>zoomToAlert(a));title.appendChild(titleButton);
     addTextElement(card,"div",a.place||"Location unavailable","alert-location");
     if(a.eventName)addTextElement(card,"div","Event: "+cleanEventLabel(a.eventName),"meta alert-origin");
