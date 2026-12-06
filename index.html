@@ -128,6 +128,16 @@ button.selected { background:var(--blue); color:white; }
 .subscription-submit { margin-top:18px; background:#7b8995; color:white; cursor:not-allowed; opacity:.85; }
 .subscribe-notice { margin:9px 0 22px; padding:12px 15px; border:1px solid #d6b66a; border-radius:7px; background:#fff8e7; color:#674d16; font-size:13px; line-height:1.5; }
 .note { font-size:11px; color:#d1deea; margin-top:12px; }
+/* Home-screen installation guidance */
+.home-screen-guide { margin-top:24px; padding-top:20px; border-top:1px solid rgba(255,255,255,.22); }
+.home-screen-guide h3 { margin:0 0 7px; color:white; font-size:17px; }
+.home-screen-guide-intro { margin:0 0 14px; color:#d1deea; font-size:13px; line-height:1.5; }
+.home-screen-platforms { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.home-screen-platform { padding:14px 16px; border:1px solid rgba(255,255,255,.22); border-radius:7px; background:rgba(255,255,255,.06); }
+.home-screen-platform h4 { margin:0 0 9px; color:white; font-size:14px; }
+.home-screen-platform ol { margin:0; padding-left:20px; color:#f1f5f8; font-size:13px; line-height:1.65; }
+@media(max-width:650px) { .home-screen-platforms { grid-template-columns:1fr; } }
+
 footer { padding:20px; color:var(--muted); font-size:12px; }
 @media(max-width:650px) {
   .stats { grid-template-columns:1fr 1fr; }
@@ -260,6 +270,31 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
 
       <button type="submit" class="subscription-submit" disabled>Subscriptions coming soon</button>
     </form>
+
+    <div class="home-screen-guide" aria-labelledby="homeScreenHeading">
+      <h3 id="homeScreenHeading">Add IPAWS Alerts to Your Home Screen</h3>
+      <p class="home-screen-guide-intro">Add a shortcut to your phone for quick access to the dashboard. Push notifications may be supported in a future update.</p>
+      <div class="home-screen-platforms">
+        <div class="home-screen-platform">
+          <h4>iPhone</h4>
+          <ol>
+            <li>Open ipawsalerts.app in your browser.</li>
+            <li>Open your browser’s Share menu.</li>
+            <li>Select <strong>Add to Home Screen</strong>.</li>
+            <li>Tap <strong>Add</strong>.</li>
+          </ol>
+        </div>
+        <div class="home-screen-platform">
+          <h4>Android</h4>
+          <ol>
+            <li>Open ipawsalerts.app in your browser.</li>
+            <li>Open your browser’s menu.</li>
+            <li>Select <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li>
+            <li>Follow the prompts.</li>
+          </ol>
+        </div>
+      </div>
+    </div>
     </div>
   </section>
   <p class="subscribe-notice" role="note"><strong>In development — not available for public use yet.</strong> Email subscriptions are still being built and are not accepting registrations at this time.</p>
