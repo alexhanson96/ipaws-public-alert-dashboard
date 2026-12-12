@@ -305,6 +305,7 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
 <script>
 const SUPABASE_URL = "https://fpaoeshrqmppbmgahgix.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_MaRcElxYWOIVPV3xSBXJWg_R8wWcB9G";
+const SUBSCRIPTION_WORKER_URL = "https://ipaws-email-subscriptions.alexhanson1996.workers.dev";
 
 const states = [
 ["AL","Alabama"],["AK","Alaska"],["AZ","Arizona"],["AR","Arkansas"],["CA","California"],["CO","Colorado"],["CT","Connecticut"],["DE","Delaware"],
@@ -1226,6 +1227,44 @@ async function runHealthChecks(){
   }
 }
 
+async function enrichAlertCities(alertRows){
+  // The alert map can have exact coordinates even when CAP area text only
+  // identifies a county and radius. Ask the subscription Worker to reverse
+  // geocode a small batch; its Geoapify results are cached for seven days.
+  const candidates=alertRows.filter(a=>
+    (a.type==="WEA"||a.type==="EAS") &&
+    !String(a.geocode?.coordinate_location?.city||a.geocode?.coordinateLocation?.city||"").trim() &&
+    (a.polygon||a.circle||a.raw_cap||a.geocode)
+  ).slice(0,30);
+  let next=0;
+  const worker=async()=>{
+    while(next<candidates.length){
+      const alert=candidates[next++];
+      try{
+        const url=SUBSCRIPTION_WORKER_URL+"/location?cap_identifier="+encodeURIComponent(alert.cap_identifier||"");
+        const response=await fetch(url,{method:"GET",headers:{"Accept":"application/json"},cache:"force-cache"});
+        if(!response.ok)continue;
+        const place=await response.json();
+        const city=String(place.city||place.town||place.village||place.municipality||"").trim();
+        if(!city)continue;
+        alert.geocode=alert.geocode&&typeof alert.geocode==="object"?alert.geocode:{};
+        alert.geocode.coordinate_location={...(alert.geocode.coordinate_location||{}),city};
+        const area=String(alert.area_description||alert.county||"");
+        const county=String(alert.county||area.match(/([A-Za-z .'-]+ County)\s*,/i)?.[1]||place.county||"").trim();
+        const state=String(alert.state||"").trim();
+        const radiusMatch=area.match(/(?:^|[-—,]\s*)(\d+(?:\.\d+)?\s*(?:mile|mi|kilometer|km)\s*radius)/i);
+        const radius=radiusMatch?radiusMatch[1].replace(/\s+/g," ").toLowerCase():"";
+        const countyLabel=county?(/county$/i.test(county)?county:county+" County"):"";
+        const countyState=[countyLabel,state].filter(Boolean).join(", ");
+        const cityState=[city,state].filter(Boolean).join(", ");
+        const base=countyLabel&&!countyLabel.toLowerCase().includes(city.toLowerCase())?countyState+" — "+cityState:cityState;
+        alert.place=base+(radius?" ("+radius+")":"");
+      }catch(error){console.warn("Could not look up alert city:",error);}
+    }
+  };
+  await Promise.all(Array.from({length:Math.min(4,candidates.length)},()=>worker()));
+}
+
 async function loadAlerts(){
   if(!SUPABASE_PUBLISHABLE_KEY||SUPABASE_PUBLISHABLE_KEY==="PASTE_YOUR_PUBLISHABLE_KEY_HERE"){statusBadge.textContent="DATABASE KEY NOT CONFIGURED";femaAlertList.textContent="The Supabase Publishable key has not been entered.";nwsAlertList.textContent="The Supabase Publishable key has not been entered.";return;}
   statusBadge.textContent="CONNECTING TO DATABASE";
@@ -1238,6 +1277,7 @@ async function loadAlerts(){
     setHealthItem("supabase",true);
     await updateCounties();
     recentAlerts=rows.map(prepareAlert);
+    await enrichAlertCities(recentAlerts);
     const merged=new Map(recentAlerts.map(a=>[String(a.cap_identifier||a.id),a]));
     Object.values(archiveCache).forEach(cache=>cache.forEach((a,key)=>merged.set(key,a)));
     alerts=[...merged.values()];lastSuccessfulRefresh=new Date();updateCounts();render();statusBadge.textContent="● DATABASE CONNECTED";
