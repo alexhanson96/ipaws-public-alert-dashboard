@@ -148,6 +148,108 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
   #map { height:300px; }
   header h1 { font-size:22px; }
 }
+
+/* Dark mode */
+#themeToggle { margin-top:10px; padding:8px 11px; font-size:12px; }
+body.dark-mode {
+  --background:#101316;
+  --border:#394149;
+  --muted:#a5b0ba;
+  background:var(--background);
+  color:#e4e9ed;
+}
+body.dark-mode header { background:#090c0f; }
+body.dark-mode .stat,
+body.dark-mode .panel,
+body.dark-mode .alert {
+  background:#1b2025;
+  border-color:#394149;
+  color:#e4e9ed;
+}
+body.dark-mode h2,
+body.dark-mode .stat strong,
+body.dark-mode .map-popup h3,
+body.dark-mode .alert-title-button { color:#e2e8ed; }
+body.dark-mode .stat span,
+body.dark-mode .stat .stat-subtext,
+body.dark-mode .meta,
+body.dark-mode .empty,
+body.dark-mode .map-legend,
+body.dark-mode footer { color:#a5b0ba; }
+body.dark-mode select,
+body.dark-mode input,
+body.dark-mode textarea {
+  background:#252c33;
+  color:#e4e9ed;
+  border-color:#48525c;
+  color-scheme:dark;
+}
+body.dark-mode button { background:#303941; color:#e4e9ed; }
+body.dark-mode button.selected { background:#28618a; color:white; }
+body.dark-mode #themeToggle {
+  background:#303941;
+  color:#f2d58a;
+  border:1px solid #59636d;
+}
+body.dark-mode .alert-location,
+body.dark-mode .priority-controls,
+body.dark-mode .activity-filter { color:#c0cbd4; }
+body.dark-mode .alert-details,
+body.dark-mode .activity-section { border-color:#394149; }
+body.dark-mode .tag { background:#303941; color:#d5dee6; }
+body.dark-mode .legend-outline { background:#303941; border-color:#84919d; }
+body.dark-mode .subscribe {
+  background:#171e25;
+  border:1px solid #394149;
+}
+body.dark-mode .subscribe h2,
+body.dark-mode .home-screen-guide h3,
+body.dark-mode .home-screen-platform h4 { color:#f0f3f6; }
+body.dark-mode .subscribe > p,
+body.dark-mode .home-screen-guide-intro,
+body.dark-mode .note { color:#b9c5cf; }
+body.dark-mode .subscribe-email-row input {
+  background:#252c33;
+  color:#e4e9ed;
+}
+body.dark-mode .subscription-state-card,
+body.dark-mode .home-screen-platform {
+  background:#222a31;
+  border-color:#46515b;
+}
+body.dark-mode .subscription-check,
+body.dark-mode .home-screen-platform ol { color:#e0e6eb; }
+body.dark-mode .subscription-empty {
+  color:#c1ccd5;
+  border-color:#65717c;
+}
+body.dark-mode .subscription-preferences,
+body.dark-mode .home-screen-guide { border-color:#46515b; }
+body.dark-mode .subscribe-notice {
+  background:#332b18;
+  border-color:#8b7136;
+  color:#f2dfa9;
+}
+body.dark-mode .leaflet-popup-content-wrapper,
+body.dark-mode .leaflet-popup-tip {
+  background:#20262c;
+  color:#e4e9ed;
+}
+body.dark-mode .leaflet-popup-content,
+body.dark-mode .map-popup p { color:#d1d9e0; }
+body.dark-mode .leaflet-bar a,
+body.dark-mode .leaflet-bar a:hover {
+  background:#252c33;
+  color:#e4e9ed;
+  border-color:#48525c;
+}
+body.dark-mode .leaflet-control-attribution {
+  background:rgba(20,25,30,.82);
+  color:#c0cbd4;
+}
+body.dark-mode .leaflet-control-attribution a { color:#8fc5e8; }
+body.dark-mode .map-target-highlight { outline-color:#e2ad45; }
+
 </style>
 </head>
 <body>
@@ -160,6 +262,7 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
   <div id="clockDisplay" aria-label="Current local time and UTC">
     <div id="localClock">Local: --:--:--</div>
     <div id="utcClock">UTC: --:--:--</div>
+    <button type="button" id="themeToggle" aria-label="Switch to dark mode" aria-pressed="false">Dark mode</button>
   </div>
 </div></header>
 <main>
@@ -367,6 +470,37 @@ function updateClock(){
     utc.textContent="UTC: "+utcTime;
   }
 }
+// Dark mode preference is saved on this device.
+(function initializeThemeToggle() {
+  const button = document.getElementById("themeToggle");
+  if (!button) return;
+
+  function applyTheme(dark) {
+    document.body.classList.toggle("dark-mode", dark);
+    button.textContent = dark ? "Light mode" : "Dark mode";
+    button.setAttribute("aria-pressed", String(dark));
+    button.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
+  }
+
+  let savedTheme = "light";
+  try {
+    savedTheme = localStorage.getItem("ipawsalerts-theme") || "light";
+  } catch (error) {
+    console.warn("Could not read saved theme preference:", error);
+  }
+  applyTheme(savedTheme === "dark");
+
+  button.addEventListener("click", () => {
+    const dark = !document.body.classList.contains("dark-mode");
+    applyTheme(dark);
+    try {
+      localStorage.setItem("ipawsalerts-theme", dark ? "dark" : "light");
+    } catch (error) {
+      console.warn("Could not save theme preference:", error);
+    }
+  });
+})();
+
 function formatMinutesAgo(value){
   if(!value)return "Issue time unavailable";
   const issued=new Date(value);
