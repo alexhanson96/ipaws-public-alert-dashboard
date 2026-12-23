@@ -101,6 +101,11 @@ body.dark-mode .nws-search-wrap label { color:#c0cbd4; }
 .activity-section { margin-top:18px; padding-top:18px; border-top:1px solid var(--border); }
 .activity-section:first-of-type { margin-top:0; padding-top:0; border-top:0; }
 .activity-section h3 { color:var(--navy); font-size:17px; margin:0 0 12px; }
+.activity-heading { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.activity-heading h2 { margin-right:auto; }
+.activity-heading-tools { display:flex; align-items:center; gap:7px; margin-left:auto; }
+.activity-heading-tools button { padding:6px 9px; font-size:11px; white-space:nowrap; }
+@media(max-width:640px){ .activity-heading-tools { width:100%; margin-left:0; padding-left:0; } }
 .activity-tabs { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:13px; }
 .activity-tabs button { padding:9px 13px; }
 .nws-filter-tools { display:flex; flex:1 1 540px; flex-wrap:wrap; align-items:end; gap:8px; min-width:0; }
@@ -329,7 +334,7 @@ body.dark-mode .map-target-highlight { outline-color:#e2ad45; }
     </div>
   </section>
   <section class="panel">
-    <div class="collapse-heading"><button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="femaActivityContent">− Collapse</button><h2>Alert Activity - FEMA IPAWS</h2></div>
+    <div class="collapse-heading activity-heading"><button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="femaActivityContent">− Collapse</button><h2>Alert Activity - FEMA IPAWS</h2><div class="activity-heading-tools"><button type="button" id="femaResetFilters">Reset filters</button><button type="button" id="femaRefreshPage">Refresh page</button></div></div>
     <div id="femaActivityContent" class="collapsible-content">
     <div class="activity-tabs fema-activity-tabs">
       <button type="button" id="femaActiveTab" class="selected">Active Alerts (<span id="femaActiveTabCount">0</span>)</button>
@@ -353,7 +358,7 @@ body.dark-mode .map-target-highlight { outline-color:#e2ad45; }
     </div>
 
     <div class="activity-section">
-      <div class="collapse-heading"><button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="nwsActivityContent">− Collapse</button><h2>Alert Activity - NWS</h2></div>
+      <div class="collapse-heading activity-heading"><button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="nwsActivityContent">− Collapse</button><h2>Alert Activity - NWS</h2><div class="activity-heading-tools"><button type="button" id="nwsResetFilters">Reset filters</button><button type="button" id="nwsRefreshPage">Refresh page</button></div></div>
       <div id="nwsActivityContent" class="collapsible-content">
       <div class="activity-tabs nws-activity-tabs">
         <button type="button" id="nwsActiveTab" class="selected">Active Alerts (<span id="nwsActiveTabCount">0</span>)</button>
@@ -1650,6 +1655,8 @@ async function resetDashboard(){
   await updateCounties();updateCounts();render();
 }
 document.getElementById("resetFilters").addEventListener("click",resetDashboard);
+["femaResetFilters","nwsResetFilters"].forEach(id=>document.getElementById(id).addEventListener("click",resetDashboard));
+["femaRefreshPage","nwsRefreshPage"].forEach(id=>document.getElementById(id).addEventListener("click",()=>window.location.reload()));
 document.getElementById("siteTitleReset").addEventListener("click",()=>window.location.reload());
 document.getElementById("refreshPage").addEventListener("click",()=>window.location.reload());
 ["fema","nws"].forEach(section=>{
