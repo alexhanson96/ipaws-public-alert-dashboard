@@ -90,7 +90,9 @@ button.selected { background:var(--blue); color:white; }
 .nws-facet-dropdown summary::-webkit-details-marker { display:none; }
 .nws-facet-dropdown summary::after { content:"▾"; float:right; margin-left:12px; color:var(--muted); }
 .nws-facet-dropdown[open] summary::after { content:"▴"; }
-.nws-facet-menu { position:absolute; z-index:20; top:calc(100% + 5px); left:0; min-width:220px; max-width:300px; max-height:280px; overflow:auto; padding:9px 12px; border:1px solid var(--border); border-radius:7px; background:var(--card); box-shadow:0 5px 18px rgba(0,0,0,.18); }
+.nws-facet-menu { position:absolute; z-index:1000; top:calc(100% + 5px); left:0; min-width:220px; max-width:300px; max-height:280px; overflow:auto; padding:9px 12px; border:1px solid var(--border); border-radius:7px; background:#fff; color:#233443; box-shadow:0 8px 24px rgba(0,0,0,.28); isolation:isolate; }
+body.dark-mode .nws-facet-menu { background:#202a33; color:#e7edf2; border-color:#52606c; box-shadow:0 8px 24px rgba(0,0,0,.6); }
+.nws-facet-dropdown[open] .nws-facet-menu { display:block; }
 .nws-facet-option { display:flex; align-items:center; gap:8px; padding:6px 2px; margin:0; color:var(--text); font-size:13px; font-weight:normal; cursor:pointer; }
 .nws-facet-option input { width:auto; margin:0; }
 .nws-facet-empty { padding:7px 2px; color:var(--muted); font-size:12px; }
@@ -1558,6 +1560,9 @@ eventFilter.addEventListener("change",()=>{resetPages();render();});
 hideFemaTests.addEventListener("change",()=>{resetPages();render();});
 hideRoutineNws.addEventListener("change",()=>{resetPages();render();});
 document.getElementById("nwsSearch").addEventListener("input",()=>{sectionPages.nws=1;renderSection("nws");});
+document.querySelectorAll(".nws-facet-dropdown").forEach(dropdown=>dropdown.addEventListener("toggle",()=>{
+  if(dropdown.open)document.querySelectorAll(".nws-facet-dropdown[open]").forEach(other=>{if(other!==dropdown)other.removeAttribute("open");});
+}));
 document.addEventListener("pointerdown",event=>{
   if(!event.target.closest(".nws-facet-dropdown")){
     document.querySelectorAll(".nws-facet-dropdown[open]").forEach(dropdown=>dropdown.removeAttribute("open"));
