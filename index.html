@@ -99,8 +99,16 @@ body.dark-mode .nws-search-wrap label { color:#c0cbd4; }
 .activity-section { margin-top:18px; padding-top:18px; border-top:1px solid var(--border); }
 .activity-section:first-of-type { margin-top:0; padding-top:0; border-top:0; }
 .activity-section h3 { color:var(--navy); font-size:17px; margin:0 0 12px; }
-.activity-tabs { display:flex; gap:8px; margin-bottom:13px; }
+.activity-tabs { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:13px; }
 .activity-tabs button { padding:9px 13px; }
+.nws-filter-tools { display:flex; flex:1 1 540px; flex-wrap:wrap; align-items:end; gap:8px; min-width:0; }
+.nws-filter-tools .nws-search-wrap { flex:1 1 260px; max-width:380px; }
+.nws-filter-tools .nws-search-wrap label { margin-bottom:5px; }
+.nws-filter-tools .nws-search-wrap input { padding:9px 11px; }
+.nws-filter-tools .nws-facet-dropdown { min-width:125px; }
+.nws-filter-tools .nws-facet-menu { top:calc(100% + 5px); }
+.nws-activity-tabs { position:relative; z-index:5; }
+.nws-facet-dropdown[open] { z-index:30; }
 .activity-filter { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin:0 0 14px; color:#40566a; font-size:13px; }
 .activity-filter input { width:auto; margin:0; }
 .filter-count { color:var(--muted); font-size:12px; font-weight:normal; }
@@ -336,15 +344,17 @@ body.dark-mode .map-target-highlight { outline-color:#e2ad45; }
     <div class="activity-section">
       <div class="collapse-heading"><button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="nwsActivityContent">− Collapse</button><h2>Alert Activity - NWS</h2></div>
       <div id="nwsActivityContent" class="collapsible-content">
-      <div class="activity-tabs">
+      <div class="activity-tabs nws-activity-tabs">
         <button type="button" id="nwsActiveTab" class="selected">Active Alerts (<span id="nwsActiveTabCount">0</span>)</button>
         <button type="button" id="nwsArchiveTab">Archived Alerts (<span id="nwsArchiveTabCount">0</span>)</button>
+        <div class="nws-filter-tools">
+          <div class="nws-search-wrap"><label for="nwsSearch">SEARCH NWS ALERTS</label><input type="search" id="nwsSearch" placeholder="Event, county, location, sender, or text…" autocomplete="off"></div>
+          <details class="nws-facet-dropdown"><summary id="nwsStateFacetSummary">States</summary><div class="nws-facet-menu" id="nwsStateFacetOptions"></div></details>
+          <details class="nws-facet-dropdown"><summary id="nwsEventFacetSummary">Warning types</summary><div class="nws-facet-menu" id="nwsEventFacetOptions"></div></details>
+        </div>
       </div>
       <div class="activity-controls">
         <label class="activity-filter"><input type="checkbox" id="hideRoutineNws" checked> Hide routine NWS alerts <span class="filter-count">(<span id="nwsHiddenCount">0</span> hidden)</span></label>
-        <div class="nws-search-wrap"><label for="nwsSearch">SEARCH NWS ALERTS</label><input type="search" id="nwsSearch" placeholder="Event, county, location, sender, or text…" autocomplete="off"></div>
-        <details class="nws-facet-dropdown"><summary id="nwsStateFacetSummary">States</summary><div class="nws-facet-menu" id="nwsStateFacetOptions"></div></details>
-        <details class="nws-facet-dropdown"><summary id="nwsEventFacetSummary">Warning types</summary><div class="nws-facet-menu" id="nwsEventFacetOptions"></div></details>
       </div>
       <div class="archive-date-controls" id="nwsArchiveDateControls" hidden>
         <div><label for="nwsArchiveFrom">FROM ISSUE DATE</label><input type="date" id="nwsArchiveFrom"></div>
@@ -1275,11 +1285,9 @@ function renderPagination(section,total){
   const next=document.createElement("button");next.type="button";next.textContent="Next";next.disabled=sectionPages[section]===pages;next.addEventListener("click",()=>{sectionPages[section]++;render();});pagination.appendChild(next);
 }
 function updateNwsFacetFilters(){
-  const base=sectionBaseAlerts("nws","active")
-    .filter(a=>(!stateFilter.value||a.stateCodes.includes(stateFilter.value)))
-    .filter(a=>countyMatchesAlert(a,countyFilter.value))
-    .filter(a=>(!typeFilter.value||a.type===typeFilter.value))
-    .filter(a=>(!eventFilter.value||a.eventKey===eventFilter.value));
+  // Match the activity list's active-alert filtering, but ignore the
+  // routine-alert visibility toggle so all active warnings remain selectable.
+  const base=sectionFilteredAlertsForCount("nws","active",true);
   const availableStates=new Map();
   const availableEvents=new Map();
   base.forEach(alert=>{
@@ -1507,6 +1515,14 @@ eventFilter.addEventListener("change",()=>{resetPages();render();});
 hideFemaTests.addEventListener("change",()=>{resetPages();render();});
 hideRoutineNws.addEventListener("change",()=>{resetPages();render();});
 document.getElementById("nwsSearch").addEventListener("input",()=>{sectionPages.nws=1;renderSection("nws");});
+document.addEventListener("pointerdown",event=>{
+  if(!event.target.closest(".nws-facet-dropdown")){
+    document.querySelectorAll(".nws-facet-dropdown[open]").forEach(dropdown=>dropdown.removeAttribute("open"));
+  }
+});
+document.addEventListener("keydown",event=>{
+  if(event.key==="Escape")document.querySelectorAll(".nws-facet-dropdown[open]").forEach(dropdown=>dropdown.removeAttribute("open"));
+});
 document.getElementById("nwsStateFacetOptions").addEventListener("change",event=>{
   if(event.target.matches('input[type="checkbox"]')){
     if(event.target.checked)nwsSelectedStates.add(event.target.value);else nwsSelectedStates.delete(event.target.value);
