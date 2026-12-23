@@ -82,6 +82,10 @@ button.selected { background:var(--blue); color:white; }
 .priority-controls { display:flex; align-items:center; gap:9px; margin:0 0 14px; color:#40566a; font-size:13px; }
 .priority-controls input { width:auto; margin:0; }
 .activity-controls { display:flex; flex-wrap:wrap; gap:18px; align-items:center; margin:0 0 14px; }
+.nws-search-wrap { flex:1 1 280px; max-width:440px; }
+.nws-search-wrap label { margin-bottom:5px; color:#40566a; }
+.nws-search-wrap input { padding:9px 11px; }
+body.dark-mode .nws-search-wrap label { color:#c0cbd4; }
 .activity-section { margin-top:18px; padding-top:18px; border-top:1px solid var(--border); }
 .activity-section:first-of-type { margin-top:0; padding-top:0; border-top:0; }
 .activity-section h3 { color:var(--navy); font-size:17px; margin:0 0 12px; }
@@ -328,6 +332,7 @@ body.dark-mode .map-target-highlight { outline-color:#e2ad45; }
       </div>
       <div class="activity-controls">
         <label class="activity-filter"><input type="checkbox" id="hideRoutineNws" checked> Hide routine NWS alerts <span class="filter-count">(<span id="nwsHiddenCount">0</span> hidden)</span></label>
+        <div class="nws-search-wrap"><label for="nwsSearch">SEARCH NWS ALERTS</label><input type="search" id="nwsSearch" placeholder="Event, county, location, sender, or text…" autocomplete="off"></div>
       </div>
       <div class="archive-date-controls" id="nwsArchiveDateControls" hidden>
         <div><label for="nwsArchiveFrom">FROM ISSUE DATE</label><input type="date" id="nwsArchiveFrom"></div>
@@ -1260,11 +1265,21 @@ function renderSection(section){
   const results=sectionFilteredAlerts(section);
   targetList.innerHTML="";
   let listResults=results;
+  if(section==="nws"){
+    const query=String(document.getElementById("nwsSearch").value||"").trim().toLocaleLowerCase();
+    if(query){
+      listResults=results.filter(a=>[
+        a.event,a.eventName,a.eventCode,a.headline,a.county,a.county_code,
+        a.area_description,a.place,a.sender,a.source,a.state,a.description,a.instruction
+      ].some(value=>String(value||"").toLocaleLowerCase().includes(query)));
+    }
+  }
+  const displayedTotal=listResults.length;
   if(sectionViews[section]==="active"){
-    const pages=Math.max(1,Math.ceil(results.length/sectionPageSize));
+    const pages=Math.max(1,Math.ceil(displayedTotal/sectionPageSize));
     sectionPages[section]=Math.min(sectionPages[section],pages);
     const start=(sectionPages[section]-1)*sectionPageSize;
-    listResults=results.slice(start,start+sectionPageSize);
+    listResults=listResults.slice(start,start+sectionPageSize);
   }
   if(!listResults.length)addTextElement(targetList,"p",alerts.length?"No alerts match these filters.":"No alerts have been received from the database yet.","empty");
   listResults.forEach(a=>{
@@ -1316,7 +1331,7 @@ function renderSection(section){
     const button=document.createElement("button");button.type="button";button.className="details-button";button.textContent="Show details";button.setAttribute("aria-expanded","false");button.addEventListener("click",()=>{const open=details.hidden;details.hidden=!open;button.textContent=open?"Hide details":"Show details";button.setAttribute("aria-expanded",String(open));});
     card.appendChild(button);card.appendChild(details);targetList.appendChild(card);
   });
-  renderPagination(section,results.length);
+  renderPagination(section,displayedTotal);
 }
 function render(){
   updateTypeFilters();
@@ -1434,6 +1449,7 @@ typeFilter.addEventListener("change",()=>{resetPages();render();});
 eventFilter.addEventListener("change",()=>{resetPages();render();});
 hideFemaTests.addEventListener("change",()=>{resetPages();render();});
 hideRoutineNws.addEventListener("change",()=>{resetPages();render();});
+document.getElementById("nwsSearch").addEventListener("input",()=>{sectionPages.nws=1;renderSection("nws");});
 async function loadArchiveDateRange(section){
   const controls=archiveControls[section],fromValue=controls.from.value,toValue=controls.to.value;
   if(!fromValue&&!toValue){render();return;}
@@ -1480,7 +1496,7 @@ async function loadArchiveDateRange(section){
 });
 async function resetDashboard(){
   stateFilter.value="";countyFilter.value="";typeFilter.value="";eventFilter.value="";
-  hideFemaTests.checked=true;hideRoutineNws.checked=true;
+  hideFemaTests.checked=true;hideRoutineNws.checked=true;document.getElementById("nwsSearch").value="";
   ["fema","nws"].forEach(section=>{sectionViews[section]="active";sectionPages[section]=1;archiveControls[section].from.value="";archiveControls[section].to.value="";archiveControls[section].wrap.hidden=true;archiveControls[section].note.textContent="Choose a date range to search older archived alerts. Without dates, the dashboard shows the most recently loaded records.";});
   Object.values(archiveCache).forEach(cache=>cache.clear());alerts=recentAlerts.slice();
   ["femaActiveTab","nwsActiveTab"].forEach(id=>document.getElementById(id).classList.add("selected"));
