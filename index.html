@@ -1429,10 +1429,18 @@ async function loadAlerts(){
   statusBadge.textContent="CONNECTING TO DATABASE";
   try{
     const columns=["id","cap_identifier","sender","source","event","event_code","alert_type","headline","description","instruction","state","state_code","county","county_code","area_description","geocode","polygon","circle","issued_at","effective_at","expires_at","status","updated_at","raw_cap"].join(",");
-    const endpoint=SUPABASE_URL+"/rest/v1/alerts?select="+columns+"&order=issued_at.desc&limit=1000";
-    const response=await fetch(endpoint,{method:"GET",headers:{"apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+SUPABASE_PUBLISHABLE_KEY},cache:"no-store"});
-    if(!response.ok)throw new Error("Supabase returned "+response.status+": "+await response.text());
-    const rows=await response.json();
+    // Supabase/PostgREST may cap each response at 1,000 rows. Page through
+    // the complete result set so active alerts aren't silently omitted.
+    const pageSize=1000;
+    const rows=[];
+    for(let offset=0;;offset+=pageSize){
+      const endpoint=SUPABASE_URL+"/rest/v1/alerts?select="+columns+"&order=issued_at.desc,id.desc&limit="+pageSize+"&offset="+offset;
+      const response=await fetch(endpoint,{method:"GET",headers:{"apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+SUPABASE_PUBLISHABLE_KEY},cache:"no-store"});
+      if(!response.ok)throw new Error("Supabase returned "+response.status+": "+await response.text());
+      const batch=await response.json();
+      rows.push(...batch);
+      if(batch.length<pageSize)break;
+    }
     setHealthItem("supabase",true);
     await updateCounties();
     recentAlerts=rows.map(prepareAlert);
