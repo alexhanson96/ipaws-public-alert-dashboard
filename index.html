@@ -108,6 +108,8 @@ body.dark-mode .nws-search-wrap label { color:#c0cbd4; }
 .nws-filter-tools .nws-facet-dropdown { min-width:125px; }
 .nws-filter-tools .nws-facet-menu { top:calc(100% + 5px); }
 .nws-activity-tabs { position:relative; z-index:5; }
+.fema-activity-tabs { position:relative; z-index:5; }
+.fema-activity-tabs .nws-filter-tools { flex:1 1 260px; }
 .nws-facet-dropdown[open] { z-index:30; }
 .activity-filter { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin:0 0 14px; color:#40566a; font-size:13px; }
 .activity-filter input { width:auto; margin:0; }
@@ -324,9 +326,13 @@ body.dark-mode .map-target-highlight { outline-color:#e2ad45; }
   <section class="panel">
     <div class="collapse-heading"><button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="femaActivityContent">− Collapse</button><h2>Alert Activity - FEMA IPAWS</h2></div>
     <div id="femaActivityContent" class="collapsible-content">
-    <div class="activity-tabs">
+    <div class="activity-tabs fema-activity-tabs">
       <button type="button" id="femaActiveTab" class="selected">Active Alerts (<span id="femaActiveTabCount">0</span>)</button>
       <button type="button" id="femaArchiveTab">Archived Alerts (<span id="femaArchiveTabCount">0</span>)</button>
+      <div class="nws-filter-tools">
+        <details class="nws-facet-dropdown"><summary id="femaStateFacetSummary">States</summary><div class="nws-facet-menu" id="femaStateFacetOptions"></div></details>
+        <details class="nws-facet-dropdown"><summary id="femaEventFacetSummary">Alert types</summary><div class="nws-facet-menu" id="femaEventFacetOptions"></div></details>
+      </div>
     </div>
     <div class="activity-controls">
       <label class="activity-filter"><input type="checkbox" id="hideFemaTests" checked> Hide test alerts <span class="filter-count">(<span id="femaHiddenCount">0</span> hidden)</span></label>
@@ -473,6 +479,8 @@ const sectionViews = { fema:"active", nws:"active" };
 const sectionPages = { fema:1, nws:1 };
 const nwsSelectedStates = new Set();
 const nwsSelectedEvents = new Set();
+const femaSelectedStates = new Set();
+const femaSelectedEvents = new Set();
 const sectionPageSize = 15;
 let lastSuccessfulRefresh = null;
 const ACTIVE_PAGE_SIZE = 15;
@@ -1284,55 +1292,82 @@ function renderPagination(section,total){
   const status=document.createElement("span");status.className="page-status";status.textContent=`Page ${sectionPages[section]} of ${pages} · ${total} active alerts`;pagination.appendChild(status);
   const next=document.createElement("button");next.type="button";next.textContent="Next";next.disabled=sectionPages[section]===pages;next.addEventListener("click",()=>{sectionPages[section]++;render();});pagination.appendChild(next);
 }
-function updateNwsFacetFilters(){
-  // Build facet choices directly from the loaded active NWS records. Do not
-  // depend on the section's currently selected tab or routine-alert toggle.
-  const activeAlerts=alerts.filter(a=>!isCancellationShell(a)&&a.active);
-  const base=activeAlerts
-    .filter(a=>a.type==="NWS")
-    .filter(a=>!isSuppressedByFemaWea(a,activeAlerts))
-    .filter(a=>(!stateFilter.value||(a.stateCodes||[]).includes(stateFilter.value)))
-    .filter(a=>countyMatchesAlert(a,countyFilter.value))
-    .filter(a=>(!typeFilter.value||a.type===typeFilter.value))
-    .filter(a=>(!eventFilter.value||a.eventKey===eventFilter.value));
-  const availableStates=new Map();
-  const availableEvents=new Map();
+function alertFacetStateCodes(alert){
+  const found=new Set(alert.stateCodes||[]);
+  const addUgc=value=>{
+    const text=String(value||"");
+    const matches=text.match(/\\b[A-Z]{2}Z\\d{3}\\b/gi)||[];
+    matches.forEach(code=>{const postal=code.slice(0,2).toUpperCase();if(states.some(([abbr])=>abbr===postal))found.add(postal);});
+  };
+  addUgc(alert.county_code);
+  addUgc(alert.geocode);
+  capWalk(alert.raw_cap||{},(key,value)=>{
+    if(/^(ugc|geocode|value)$/i.test(String(key)))addUgc(capScalar(value));
+  });
+  return [...found];
+}
+function populateAlertFacets(prefix,base,selectedStates,selectedEvents,eventLabel){
+  const availableStates=new Map(),availableEvents=new Map();
   base.forEach(alert=>{
-    (alert.stateCodes||[]).forEach(code=>availableStates.set(code,states.find(([postal])=>postal===code)?.[1]||code));
+    alertFacetStateCodes(alert).forEach(code=>availableStates.set(code,states.find(([postal])=>postal===code)?.[1]||code));
     const key=String(alert.eventKey||alert.event||"");
     const label=cleanEventLabel(alert.eventName||alert.event||"Unknown alert");
     if(key)availableEvents.set(key,label);
   });
-  [...nwsSelectedStates].forEach(value=>{if(!availableStates.has(value))nwsSelectedStates.delete(value);});
-  [...nwsSelectedEvents].forEach(value=>{if(!availableEvents.has(value))nwsSelectedEvents.delete(value);});
-  const stateContainer=document.getElementById("nwsStateFacetOptions");
-  const eventContainer=document.getElementById("nwsEventFacetOptions");
-  const stateSummary=document.getElementById("nwsStateFacetSummary");
-  const eventSummary=document.getElementById("nwsEventFacetSummary");
-  stateSummary.textContent="States"+(nwsSelectedStates.size?" ("+nwsSelectedStates.size+")":"");
-  eventSummary.textContent="Warning types"+(nwsSelectedEvents.size?" ("+nwsSelectedEvents.size+")":"");
+  [...selectedStates].forEach(value=>{if(!availableStates.has(value))selectedStates.delete(value);});
+  [...selectedEvents].forEach(value=>{if(!availableEvents.has(value))selectedEvents.delete(value);});
+  const stateContainer=document.getElementById(prefix+"StateFacetOptions");
+  const eventContainer=document.getElementById(prefix+"EventFacetOptions");
+  const stateSummary=document.getElementById(prefix+"StateFacetSummary");
+  const eventSummary=document.getElementById(prefix+"EventFacetSummary");
+  stateSummary.textContent="States"+(selectedStates.size?" ("+selectedStates.size+")":"");
+  eventSummary.textContent=eventLabel+(selectedEvents.size?" ("+selectedEvents.size+")":"");
   const addOptions=(container,options,selected)=>{
     container.innerHTML="";
-    if(!options.length){const empty=document.createElement("div");empty.className="nws-facet-empty";empty.textContent="No active alerts";container.appendChild(empty);return;}
+    if(!options.size){const empty=document.createElement("div");empty.className="nws-facet-empty";empty.textContent="No active alerts";container.appendChild(empty);return;}
     [...options.entries()].sort((a,b)=>a[1].localeCompare(b[1])).forEach(([value,label])=>{
       const item=document.createElement("label");item.className="nws-facet-option";
       const input=document.createElement("input");input.type="checkbox";input.value=value;input.checked=selected.has(value);
       item.appendChild(input);item.appendChild(document.createTextNode(label));container.appendChild(item);
     });
   };
-  addOptions(stateContainer,availableStates,nwsSelectedStates);
-  addOptions(eventContainer,availableEvents,nwsSelectedEvents);
+  addOptions(stateContainer,availableStates,selectedStates);
+  addOptions(eventContainer,availableEvents,selectedEvents);
+}
+function updateNwsFacetFilters(){
+  const activeAlerts=alerts.filter(a=>!isCancellationShell(a)&&a.active&&a.type==="NWS");
+  const base=activeAlerts
+    .filter(a=>(!stateFilter.value||alertFacetStateCodes(a).includes(stateFilter.value)))
+    .filter(a=>countyMatchesAlert(a,countyFilter.value))
+    .filter(a=>(!typeFilter.value||a.type===typeFilter.value))
+    .filter(a=>(!eventFilter.value||a.eventKey===eventFilter.value));
+  populateAlertFacets("nws",base,nwsSelectedStates,nwsSelectedEvents,"Warning types");
+}
+function updateFemaFacetFilters(){
+  const activeAlerts=alerts.filter(a=>!isCancellationShell(a)&&a.active&&isFemaAlert(a));
+  const base=activeAlerts
+    .filter(a=>(!stateFilter.value||alertFacetStateCodes(a).includes(stateFilter.value)))
+    .filter(a=>countyMatchesAlert(a,countyFilter.value))
+    .filter(a=>(!typeFilter.value||a.type===typeFilter.value))
+    .filter(a=>(!eventFilter.value||a.eventKey===eventFilter.value));
+  populateAlertFacets("fema",base,femaSelectedStates,femaSelectedEvents,"Alert types");
 }
 function applyNwsFacetFilters(results){
   return results.filter(alert=>
-    (!nwsSelectedStates.size||(alert.stateCodes||[]).some(code=>nwsSelectedStates.has(code)))&&
+    (!nwsSelectedStates.size||alertFacetStateCodes(alert).some(code=>nwsSelectedStates.has(code)))&&
     (!nwsSelectedEvents.size||nwsSelectedEvents.has(String(alert.eventKey||alert.event||"")))
+  );
+}
+function applyFemaFacetFilters(results){
+  return results.filter(alert=>
+    (!femaSelectedStates.size||alertFacetStateCodes(alert).some(code=>femaSelectedStates.has(code)))&&
+    (!femaSelectedEvents.size||femaSelectedEvents.has(String(alert.eventKey||alert.event||"")))
   );
 }
 function renderSection(section){
   const targetList=document.getElementById(section+"AlertList");
   const baseResults=sectionFilteredAlerts(section);
-  const results=section==="nws"?applyNwsFacetFilters(baseResults):baseResults;
+  const results=section==="nws"?applyNwsFacetFilters(baseResults):applyFemaFacetFilters(baseResults);
   targetList.innerHTML="";
   let listResults=results;
   if(section==="nws"){
@@ -1406,6 +1441,7 @@ function renderSection(section){
 function render(){
   updateTypeFilters();
   updateNwsFacetFilters();
+  updateFemaFacetFilters();
   updateActivityCounts();
   renderSection("fema");
   renderSection("nws");
@@ -1536,6 +1572,12 @@ document.getElementById("nwsStateFacetOptions").addEventListener("change",event=
     sectionPages.nws=1;render();
   }
 });
+document.getElementById("femaStateFacetOptions").addEventListener("change",event=>{
+  const input=event.target;if(input.matches('input[type="checkbox"]')){input.checked?femaSelectedStates.add(input.value):femaSelectedStates.delete(input.value);sectionPages.fema=1;renderSection("fema");document.getElementById("femaStateFacetSummary").textContent="States"+(femaSelectedStates.size?" ("+femaSelectedStates.size+")":"");}
+});
+document.getElementById("femaEventFacetOptions").addEventListener("change",event=>{
+  const input=event.target;if(input.matches('input[type="checkbox"]')){input.checked?femaSelectedEvents.add(input.value):femaSelectedEvents.delete(input.value);sectionPages.fema=1;renderSection("fema");document.getElementById("femaEventFacetSummary").textContent="Alert types"+(femaSelectedEvents.size?" ("+femaSelectedEvents.size+")":"");}
+});
 document.getElementById("nwsEventFacetOptions").addEventListener("change",event=>{
   if(event.target.matches('input[type="checkbox"]')){
     if(event.target.checked)nwsSelectedEvents.add(event.target.value);else nwsSelectedEvents.delete(event.target.value);
@@ -1588,7 +1630,7 @@ async function loadArchiveDateRange(section){
 });
 async function resetDashboard(){
   stateFilter.value="";countyFilter.value="";typeFilter.value="";eventFilter.value="";
-  hideFemaTests.checked=true;hideRoutineNws.checked=true;document.getElementById("nwsSearch").value="";
+  hideFemaTests.checked=true;hideRoutineNws.checked=true;femaSelectedStates.clear();femaSelectedEvents.clear();nwsSelectedStates.clear();nwsSelectedEvents.clear();document.getElementById("nwsSearch").value="";
   ["fema","nws"].forEach(section=>{sectionViews[section]="active";sectionPages[section]=1;archiveControls[section].from.value="";archiveControls[section].to.value="";archiveControls[section].wrap.hidden=true;archiveControls[section].note.textContent="Choose a date range to search older archived alerts. Without dates, the dashboard shows the most recently loaded records.";});
   Object.values(archiveCache).forEach(cache=>cache.clear());alerts=recentAlerts.slice();
   ["femaActiveTab","nwsActiveTab"].forEach(id=>document.getElementById(id).classList.add("selected"));
