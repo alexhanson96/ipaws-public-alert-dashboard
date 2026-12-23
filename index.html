@@ -1285,9 +1285,16 @@ function renderPagination(section,total){
   const next=document.createElement("button");next.type="button";next.textContent="Next";next.disabled=sectionPages[section]===pages;next.addEventListener("click",()=>{sectionPages[section]++;render();});pagination.appendChild(next);
 }
 function updateNwsFacetFilters(){
-  // Match the activity list's active-alert filtering, but ignore the
-  // routine-alert visibility toggle so all active warnings remain selectable.
-  const base=sectionFilteredAlertsForCount("nws","active",true);
+  // Build facet choices directly from the loaded active NWS records. Do not
+  // depend on the section's currently selected tab or routine-alert toggle.
+  const activeAlerts=alerts.filter(a=>!isCancellationShell(a)&&a.active);
+  const base=activeAlerts
+    .filter(a=>a.type==="NWS")
+    .filter(a=>!isSuppressedByFemaWea(a,activeAlerts))
+    .filter(a=>(!stateFilter.value||(a.stateCodes||[]).includes(stateFilter.value)))
+    .filter(a=>countyMatchesAlert(a,countyFilter.value))
+    .filter(a=>(!typeFilter.value||a.type===typeFilter.value))
+    .filter(a=>(!eventFilter.value||a.eventKey===eventFilter.value));
   const availableStates=new Map();
   const availableEvents=new Map();
   base.forEach(alert=>{
