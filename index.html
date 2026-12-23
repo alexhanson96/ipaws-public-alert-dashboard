@@ -85,6 +85,16 @@ button.selected { background:var(--blue); color:white; }
 .nws-search-wrap { flex:1 1 280px; max-width:440px; }
 .nws-search-wrap label { margin-bottom:5px; color:#40566a; }
 .nws-search-wrap input { padding:9px 11px; }
+.nws-facet-dropdown { position:relative; flex:0 0 auto; min-width:145px; }
+.nws-facet-dropdown summary { cursor:pointer; list-style:none; border:1px solid var(--border); border-radius:6px; padding:9px 12px; background:var(--card); color:var(--text); font-size:13px; user-select:none; }
+.nws-facet-dropdown summary::-webkit-details-marker { display:none; }
+.nws-facet-dropdown summary::after { content:"▾"; float:right; margin-left:12px; color:var(--muted); }
+.nws-facet-dropdown[open] summary::after { content:"▴"; }
+.nws-facet-menu { position:absolute; z-index:20; top:calc(100% + 5px); left:0; min-width:220px; max-width:300px; max-height:280px; overflow:auto; padding:9px 12px; border:1px solid var(--border); border-radius:7px; background:var(--card); box-shadow:0 5px 18px rgba(0,0,0,.18); }
+.nws-facet-option { display:flex; align-items:center; gap:8px; padding:6px 2px; margin:0; color:var(--text); font-size:13px; font-weight:normal; cursor:pointer; }
+.nws-facet-option input { width:auto; margin:0; }
+.nws-facet-empty { padding:7px 2px; color:var(--muted); font-size:12px; }
+body.dark-mode .nws-facet-dropdown summary { background:#202a33; color:#e7edf2; }
 body.dark-mode .nws-search-wrap label { color:#c0cbd4; }
 .activity-section { margin-top:18px; padding-top:18px; border-top:1px solid var(--border); }
 .activity-section:first-of-type { margin-top:0; padding-top:0; border-top:0; }
@@ -333,6 +343,8 @@ body.dark-mode .map-target-highlight { outline-color:#e2ad45; }
       <div class="activity-controls">
         <label class="activity-filter"><input type="checkbox" id="hideRoutineNws" checked> Hide routine NWS alerts <span class="filter-count">(<span id="nwsHiddenCount">0</span> hidden)</span></label>
         <div class="nws-search-wrap"><label for="nwsSearch">SEARCH NWS ALERTS</label><input type="search" id="nwsSearch" placeholder="Event, county, location, sender, or text…" autocomplete="off"></div>
+        <details class="nws-facet-dropdown"><summary id="nwsStateFacetSummary">States</summary><div class="nws-facet-menu" id="nwsStateFacetOptions"></div></details>
+        <details class="nws-facet-dropdown"><summary id="nwsEventFacetSummary">Warning types</summary><div class="nws-facet-menu" id="nwsEventFacetOptions"></div></details>
       </div>
       <div class="archive-date-controls" id="nwsArchiveDateControls" hidden>
         <div><label for="nwsArchiveFrom">FROM ISSUE DATE</label><input type="date" id="nwsArchiveFrom"></div>
@@ -449,6 +461,8 @@ let recentAlerts = [];
 const archiveCache = { fema:new Map(), nws:new Map() };
 const sectionViews = { fema:"active", nws:"active" };
 const sectionPages = { fema:1, nws:1 };
+const nwsSelectedStates = new Set();
+const nwsSelectedEvents = new Set();
 const sectionPageSize = 15;
 let lastSuccessfulRefresh = null;
 const ACTIVE_PAGE_SIZE = 15;
@@ -1260,9 +1274,50 @@ function renderPagination(section,total){
   const status=document.createElement("span");status.className="page-status";status.textContent=`Page ${sectionPages[section]} of ${pages} · ${total} active alerts`;pagination.appendChild(status);
   const next=document.createElement("button");next.type="button";next.textContent="Next";next.disabled=sectionPages[section]===pages;next.addEventListener("click",()=>{sectionPages[section]++;render();});pagination.appendChild(next);
 }
+function updateNwsFacetFilters(){
+  const base=sectionBaseAlerts("nws","active")
+    .filter(a=>(!stateFilter.value||a.stateCodes.includes(stateFilter.value)))
+    .filter(a=>countyMatchesAlert(a,countyFilter.value))
+    .filter(a=>(!typeFilter.value||a.type===typeFilter.value))
+    .filter(a=>(!eventFilter.value||a.eventKey===eventFilter.value));
+  const availableStates=new Map();
+  const availableEvents=new Map();
+  base.forEach(alert=>{
+    (alert.stateCodes||[]).forEach(code=>availableStates.set(code,states.find(([postal])=>postal===code)?.[1]||code));
+    const key=String(alert.eventKey||alert.event||"");
+    const label=cleanEventLabel(alert.eventName||alert.event||"Unknown alert");
+    if(key)availableEvents.set(key,label);
+  });
+  [...nwsSelectedStates].forEach(value=>{if(!availableStates.has(value))nwsSelectedStates.delete(value);});
+  [...nwsSelectedEvents].forEach(value=>{if(!availableEvents.has(value))nwsSelectedEvents.delete(value);});
+  const stateContainer=document.getElementById("nwsStateFacetOptions");
+  const eventContainer=document.getElementById("nwsEventFacetOptions");
+  const stateSummary=document.getElementById("nwsStateFacetSummary");
+  const eventSummary=document.getElementById("nwsEventFacetSummary");
+  stateSummary.textContent="States"+(nwsSelectedStates.size?" ("+nwsSelectedStates.size+")":"");
+  eventSummary.textContent="Warning types"+(nwsSelectedEvents.size?" ("+nwsSelectedEvents.size+")":"");
+  const addOptions=(container,options,selected)=>{
+    container.innerHTML="";
+    if(!options.length){const empty=document.createElement("div");empty.className="nws-facet-empty";empty.textContent="No active alerts";container.appendChild(empty);return;}
+    [...options.entries()].sort((a,b)=>a[1].localeCompare(b[1])).forEach(([value,label])=>{
+      const item=document.createElement("label");item.className="nws-facet-option";
+      const input=document.createElement("input");input.type="checkbox";input.value=value;input.checked=selected.has(value);
+      item.appendChild(input);item.appendChild(document.createTextNode(label));container.appendChild(item);
+    });
+  };
+  addOptions(stateContainer,availableStates,nwsSelectedStates);
+  addOptions(eventContainer,availableEvents,nwsSelectedEvents);
+}
+function applyNwsFacetFilters(results){
+  return results.filter(alert=>
+    (!nwsSelectedStates.size||(alert.stateCodes||[]).some(code=>nwsSelectedStates.has(code)))&&
+    (!nwsSelectedEvents.size||nwsSelectedEvents.has(String(alert.eventKey||alert.event||"")))
+  );
+}
 function renderSection(section){
   const targetList=document.getElementById(section+"AlertList");
-  const results=sectionFilteredAlerts(section);
+  const baseResults=sectionFilteredAlerts(section);
+  const results=section==="nws"?applyNwsFacetFilters(baseResults):baseResults;
   targetList.innerHTML="";
   let listResults=results;
   if(section==="nws"){
@@ -1335,6 +1390,7 @@ function renderSection(section){
 }
 function render(){
   updateTypeFilters();
+  updateNwsFacetFilters();
   updateActivityCounts();
   renderSection("fema");
   renderSection("nws");
@@ -1458,6 +1514,18 @@ eventFilter.addEventListener("change",()=>{resetPages();render();});
 hideFemaTests.addEventListener("change",()=>{resetPages();render();});
 hideRoutineNws.addEventListener("change",()=>{resetPages();render();});
 document.getElementById("nwsSearch").addEventListener("input",()=>{sectionPages.nws=1;renderSection("nws");});
+document.getElementById("nwsStateFacetOptions").addEventListener("change",event=>{
+  if(event.target.matches('input[type="checkbox"]')){
+    if(event.target.checked)nwsSelectedStates.add(event.target.value);else nwsSelectedStates.delete(event.target.value);
+    sectionPages.nws=1;render();
+  }
+});
+document.getElementById("nwsEventFacetOptions").addEventListener("change",event=>{
+  if(event.target.matches('input[type="checkbox"]')){
+    if(event.target.checked)nwsSelectedEvents.add(event.target.value);else nwsSelectedEvents.delete(event.target.value);
+    sectionPages.nws=1;render();
+  }
+});
 async function loadArchiveDateRange(section){
   const controls=archiveControls[section],fromValue=controls.from.value,toValue=controls.to.value;
   if(!fromValue&&!toValue){render();return;}
