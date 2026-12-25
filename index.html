@@ -332,6 +332,30 @@ body.dark-mode.christmas-theme .site-title-reset .title-monitoring { color:#ff77
 body.dark-mode.christmas-theme .site-title-reset .title-alert,
 body.dark-mode.christmas-theme .site-title-reset .title-service { color:#65d69a; }
 
+
+/* Temporary NORAD Santa Tracker feature, displayed only Dec. 24–26, 2026. */
+.santa-tracker-section[hidden] { display:none !important; }
+.santa-tracker-intro { margin:0 0 12px; }
+.santa-tracker-frame {
+  width:100%;
+  overflow:hidden;
+  border:1px solid var(--border);
+  border-radius:8px;
+  background:#fff;
+}
+.santa-tracker-frame iframe {
+  display:block;
+  width:100%;
+  height:515px;
+  border:0;
+}
+.santa-tracker-credit { margin:9px 0 0; text-align:right; }
+.santa-tracker-credit a { color:var(--blue); }
+body.dark-mode .santa-tracker-credit a { color:#91c9f2; }
+@media (max-width:600px) {
+  .santa-tracker-frame iframe { height:515px; }
+}
+
 </style>
 </head>
 <body>
@@ -393,6 +417,26 @@ body.dark-mode.christmas-theme .site-title-reset .title-service { color:#65d69a;
     </div>
     <div id="femaAlertList"></div>
     <div class="pagination" id="femaPagination" hidden aria-label="FEMA IPAWS alert pages"></div>
+    </div>
+
+    <div class="activity-section santa-tracker-section" id="santaTrackerSection" hidden>
+      <div class="collapse-heading activity-heading">
+        <button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="santaTrackerContent">− Collapse</button>
+        <h2>🎅 NORAD Tracks Santa 🎄</h2>
+      </div>
+      <div id="santaTrackerContent" class="collapsible-content">
+        <p class="meta santa-tracker-intro">Follow Santa's journey around the world with the official NORAD Tracks Santa map!</p>
+        <div class="santa-tracker-frame">
+          <iframe
+            src="https://www.noradsanta.org/embed.html"
+            title="Official NORAD Tracks Santa interactive map"
+            loading="lazy"
+            allowfullscreen
+            mozallowfullscreen
+            webkitallowfullscreen></iframe>
+        </div>
+        <p class="meta santa-tracker-credit">Interactive map provided by <a href="https://www.noradsanta.org/" target="_blank" rel="noopener noreferrer">NORAD Tracks Santa</a>.</p>
+      </div>
     </div>
 
     <div class="activity-section">
@@ -1871,7 +1915,15 @@ function initializeSubscriptionStateChoices(){
 initializeSubscriptionStateChoices();
 refreshSubscriptionStateOptions();
 renderSubscriptionStates();
-// Enable the seasonal title treatment through December 26, 2026 (local browser date).
+// Enable Christmas styling and the NORAD Santa Tracker through December 26, 2026 (local browser date).
+{
+  const now = new Date();
+  if (now.getFullYear() === 2026 && now.getMonth() === 11 && now.getDate() >= 24 && now.getDate() <= 26) {
+    document.body.classList.add("christmas-theme");
+    const santaTracker = document.getElementById("santaTrackerSection");
+    if (santaTracker) santaTracker.hidden = false;
+  }
+}
 {
   const now = new Date();
   if (now.getFullYear() === 2026 && now.getMonth() === 11 && now.getDate() >= 24 && now.getDate() <= 26) {
