@@ -294,12 +294,50 @@ body.dark-mode .leaflet-control-attribution {
 body.dark-mode .leaflet-control-attribution a { color:#8fc5e8; }
 body.dark-mode .map-target-highlight { outline-color:#e2ad45; }
 
+
+/* Site title: no button-like highlight; follow the page's light/dark text contrast. */
+.site-title-reset {
+  appearance:none;
+  -webkit-appearance:none;
+  background:transparent !important;
+  background-color:transparent !important;
+  box-shadow:none !important;
+  color:#17232d;
+}
+.site-title-reset:hover { color:inherit; }
+body.dark-mode .site-title-reset { color:#f4f7fa; }
+.site-title-reset:focus,
+.site-title-reset:focus-visible { outline:2px solid currentColor; outline-offset:5px; }
+
+/* Temporary Christmas title treatment: automatically expires after Dec. 26, 2026. */
+.site-title-reset .title-holiday { display:none; }
+body.christmas-theme .site-title-reset {
+  display:inline-flex;
+  align-items:center;
+  flex-wrap:wrap;
+  column-gap:.28em;
+  row-gap:.08em;
+}
+body.christmas-theme .site-title-reset .title-holiday {
+  display:inline;
+  font-size:.88em;
+  line-height:1;
+}
+body.christmas-theme .site-title-reset .title-ipaws,
+body.christmas-theme .site-title-reset .title-monitoring { color:#c62828; }
+body.christmas-theme .site-title-reset .title-alert,
+body.christmas-theme .site-title-reset .title-service { color:#16834a; }
+body.dark-mode.christmas-theme .site-title-reset .title-ipaws,
+body.dark-mode.christmas-theme .site-title-reset .title-monitoring { color:#ff7777; }
+body.dark-mode.christmas-theme .site-title-reset .title-alert,
+body.dark-mode.christmas-theme .site-title-reset .title-service { color:#65d69a; }
+
 </style>
 </head>
 <body>
 <header><div class="header-inner header-layout">
   <div>
-    <h1><button type="button" id="siteTitleReset" class="site-title-reset" title="Reset filters and return to active alerts">IPAWS ALERT MONITORING SERVICE</button></h1>
+    <h1><button type="button" id="siteTitleReset" class="site-title-reset" title="Reset filters and return to active alerts"><span class="title-holiday" aria-hidden="true">🎄</span><span class="title-word title-ipaws">IPAWS</span> <span class="title-word title-alert">ALERT</span> <span class="title-word title-monitoring">MONITORING</span> <span class="title-word title-service">SERVICE</span><span class="title-holiday" aria-hidden="true">🎅</span></button></h1>
     <p>Monitoring FEMA IPAWS and NWS for public alerts</p>
     <div class="header-tools"><span class="status">● DASHBOARD PREVIEW</span><div class="health-panel" id="healthPanel" aria-live="polite"><span class="health-overall" id="overallHealth">● CHECKING STATUS</span><span class="health-item"><i class="health-dot" id="femaHealthDot"></i>FEMA <span id="femaHealthText">Checking</span></span><span class="health-item"><i class="health-dot" id="nwsHealthDot"></i>NWS <span id="nwsHealthText">Checking</span></span><span class="health-item"><i class="health-dot" id="supabaseHealthDot"></i>Supabase <span id="supabaseHealthText">Checking</span></span><span class="health-item"><i class="health-dot" id="githubHealthDot"></i>GitHub <span id="githubHealthText">Checking</span></span></div></div>
   </div>
@@ -1833,6 +1871,13 @@ function initializeSubscriptionStateChoices(){
 initializeSubscriptionStateChoices();
 refreshSubscriptionStateOptions();
 renderSubscriptionStates();
+// Enable the seasonal title treatment through December 26, 2026 (local browser date).
+{
+  const now = new Date();
+  if (now.getFullYear() === 2026 && now.getMonth() === 11 && now.getDate() >= 24 && now.getDate() <= 26) {
+    document.body.classList.add("christmas-theme");
+  }
+}
 updateClock();setInterval(updateClock,1000);
 updateAlertAges();setInterval(updateAlertAges,30000);
 loadAlerts();runHealthChecks();setInterval(()=>{loadAlerts();runHealthChecks();},120000);
