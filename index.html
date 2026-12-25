@@ -984,10 +984,13 @@ function isPriorityAlert(a) {
   // Other test messages (including RMT and NPT) remain visible.
   if(isRoutineWeatherTest(a))return false;
   if(isOtherAllowedTest(a))return true;
-  // The default NWS view is intentionally limited to the major hazards selected by the site owner.
+  // The default NWS view is intentionally limited to major hazards plus useful statements.
   if(a.type==="NWS") {
     if(isNwsNonWeatherEmergency(a))return true;
     const event=String(a.eventName||a.event||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+    // Special Weather Statements can contain short-fuse hazards such as hail,
+    // brief torrential rain, and damaging wind gusts; show them by default.
+    if(/\bspecial weather statement\b/.test(event))return true;
     return /\b(tornado warning|tornado watch|severe thunderstorm warning|severe thunderstorm watch|winter storm warning|winter storm watch|blizzard warning|blizzard watch|flash flood warning|flash flood watch|hurricane warning|hurricane watch|snow squall warning|tropical storm warning|tropical storm watch|tsunami warning|tsunami watch)\b/.test(event);
   }
   // Keep FEMA IPAWS messages and other non-NWS emergency messages in the default view.
@@ -1628,16 +1631,43 @@ async function loadAlerts(){
   statusBadge.textContent="CONNECTING TO DATABASE";
   try{
     const columns=["id","cap_identifier","sender","source","event","event_code","alert_type","headline","description","instruction","state","state_code","county","county_code","area_description","geocode","polygon","circle","issued_at","effective_at","expires_at","status","updated_at","raw_cap"].join(",");
-    // Keep the initial dashboard load limited to the newest 1,000 records.
+    const headers={"apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+SUPABASE_PUBLISHABLE_KEY};
+    // Keep the general dashboard load limited to the newest 1,000 records.
     const endpoint=SUPABASE_URL+"/rest/v1/alerts?select="+columns+"&order=issued_at.desc,id.desc&limit=1000";
-    const response=await fetch(endpoint,{method:"GET",headers:{"apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+SUPABASE_PUBLISHABLE_KEY},cache:"no-store"});
+    const response=await fetch(endpoint,{method:"GET",headers,cache:"no-store"});
     if(!response.ok)throw new Error("Supabase returned "+response.status+": "+await response.text());
     const rows=await response.json();
+
+    // Separately retrieve active NWS records so an older alert cannot disappear
+    // merely because 1,000 newer FEMA/NWS records have arrived. This pagination
+    // is narrowly scoped to active NWS rows, never the full historical table.
+    const activeNwsRows=[];
+    const activeAsOf=new Date().toISOString();
+    for(let offset=0;;offset+=1000){
+      const params=new URLSearchParams({
+        select:columns,
+        or:"(and(source.eq.NWS,or(expires_at.is.null,expires_at.gt."+activeAsOf+")),and(alert_type.eq.NWS,or(expires_at.is.null,expires_at.gt."+activeAsOf+")))",
+        status:"eq.active",
+        order:"issued_at.desc,id.desc",
+        limit:"1000",
+        offset:String(offset)
+      });
+      const activeResponse=await fetch(SUPABASE_URL+"/rest/v1/alerts?"+params.toString(),{method:"GET",headers,cache:"no-store"});
+      if(!activeResponse.ok)throw new Error("Supabase active NWS query returned "+activeResponse.status+": "+await activeResponse.text());
+      const batch=await activeResponse.json();
+      activeNwsRows.push(...batch);
+      if(batch.length<1000)break;
+    }
+
     setHealthItem("supabase",true);
     await updateCounties();
     recentAlerts=rows.map(prepareAlert);
+    const activeNwsAlerts=activeNwsRows.map(prepareAlert).filter(a=>a.type==="NWS"&&a.active);
     await enrichAlertCities(recentAlerts);
+    await enrichAlertCities(activeNwsAlerts);
     const merged=new Map(recentAlerts.map(a=>[String(a.cap_identifier||a.id),a]));
+    // Prefer the active-query copy if a record appears in both result sets.
+    activeNwsAlerts.forEach(a=>merged.set(String(a.cap_identifier||a.id),a));
     Object.values(archiveCache).forEach(cache=>cache.forEach((a,key)=>merged.set(key,a)));
     alerts=[...merged.values()];lastSuccessfulRefresh=new Date();updateCounts();render();statusBadge.textContent="● DATABASE CONNECTED";
   }catch(error){setHealthItem("supabase",false);console.error("Supabase connection error:",error);statusBadge.textContent="DATABASE CONNECTION ERROR";femaAlertList.textContent="Unable to load alerts. Please check the database connection and try again.";nwsAlertList.textContent="Unable to load alerts. Please check the database connection and try again.";mapNote.textContent="The map could not load alert records from the database.";}
