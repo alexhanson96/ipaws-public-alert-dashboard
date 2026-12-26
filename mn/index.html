@@ -1,236 +1,75 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#10243a">
-  <title>Minnesota Emergency & Public Information</title>
-  <meta name="description" content="Minnesota emergency alerts, weather, transportation, and public information.">
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #0b1420;
-      --panel: #142438;
-      --panel2: #1b3048;
-      --text: #edf4fb;
-      --muted: #a9bacb;
-      --accent: #56a8e8;
-      --border: #2b4056;
-    }
-
-    * { box-sizing: border-box; }
-
-    body {
-      margin: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: Arial, Helvetica, sans-serif;
-    }
-
-    header {
-      padding: 25px 18px;
-      background: linear-gradient(135deg, #10243a, #1b4262);
-      border-bottom: 1px solid var(--border);
-    }
-
-    .header-inner, main {
-      max-width: 1150px;
-      margin: auto;
-    }
-
-    h1 { margin: 0 0 8px; font-size: 27px; }
-    header p { margin: 0; color: #c4d8e9; line-height: 1.5; }
-
-    .tag {
-      display: inline-block;
-      margin-top: 14px;
-      padding: 6px 10px;
-      border-radius: 20px;
-      background: #28547a;
-      font-size: 11px;
-      font-weight: bold;
-      letter-spacing: .7px;
-    }
-
-    nav {
-      display: flex;
-      gap: 9px;
-      padding: 14px 18px;
-      overflow-x: auto;
-      background: #101d2c;
-      border-bottom: 1px solid var(--border);
-    }
-
-    nav a {
-      flex: 0 0 auto;
-      color: var(--text);
-      text-decoration: none;
-      padding: 9px 13px;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      font-size: 13px;
-    }
-
-    main { padding: 20px 16px 45px; }
-
-    .intro {
-      color: var(--muted);
-      line-height: 1.6;
-      margin-bottom: 22px;
-    }
-
-    .section-title {
-      margin: 28px 0 12px;
-      font-size: 19px;
-    }
-
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 13px;
-    }
-
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 17px;
-      min-height: 125px;
-    }
-
-    .card h3 { margin: 0 0 9px; font-size: 16px; }
-    .card p { color: var(--muted); line-height: 1.5; margin: 0; font-size: 13px; }
-
-    .status {
-      display: inline-block;
-      margin-top: 13px;
-      color: #a9bacb;
-      font-size: 11px;
-      background: var(--panel2);
-      padding: 5px 8px;
-      border-radius: 5px;
-    }
-
-    .map-placeholder {
-      min-height: 260px;
-      display: grid;
-      place-items: center;
-      text-align: center;
-      background: #172b3e;
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      color: var(--muted);
-      padding: 20px;
-    }
-
-    footer {
-      text-align: center;
-      color: var(--muted);
-      font-size: 12px;
-      padding: 25px 15px;
-      border-top: 1px solid var(--border);
-    }
-
-    @media (max-width: 600px) {
-      h1 { font-size: 23px; }
-      main { padding-left: 12px; padding-right: 12px; }
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#10243a">
+<title>Minnesota Emergency Alerts | IPAWS Alert Monitoring Service</title>
+<meta name="description" content="Minnesota-focused FEMA IPAWS and National Weather Service alerts.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{color-scheme:dark;--bg:#0b1420;--panel:#142438;--panel2:#1b3048;--text:#edf4fb;--muted:#a9bacb;--accent:#56a8e8;--border:#2b4056;--red:#ff7777;--orange:#ffc36b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,Helvetica,sans-serif}
+header{padding:24px 18px;background:linear-gradient(135deg,#10243a,#1b4262);border-bottom:1px solid var(--border)}
+.header-inner,main,footer{max-width:1180px;margin:auto}.header-row{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;flex-wrap:wrap}
+h1{font-size:27px;margin:0 0 8px}.subtitle{margin:0;color:#c4d8e9;line-height:1.5}.tag{display:inline-block;margin-top:13px;padding:6px 10px;border-radius:20px;background:#28547a;font-size:11px;font-weight:bold;letter-spacing:.7px}
+#updated{font-size:12px;color:#c4d8e9;text-align:right;line-height:1.6}
+nav{display:flex;gap:8px;padding:12px 16px;overflow-x:auto;background:#101d2c;border-bottom:1px solid var(--border)}
+nav a{flex:0 0 auto;color:var(--text);text-decoration:none;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px}
+main{padding:20px 16px 45px}.intro{color:var(--muted);line-height:1.6;margin:0 0 18px}
+.section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:28px 0 12px}
+h2{font-size:20px;margin:0}.subnote{color:var(--muted);font-size:12px;margin-top:5px}
+button,.filter{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:8px 11px;font-size:12px}
+button{cursor:pointer}button:hover{border-color:var(--accent)}
+.summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+.stat{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:13px}.stat strong{display:block;font-size:23px}.stat span{font-size:11px;color:var(--muted)}
+#map{height:390px;background:#172b3e;border:1px solid var(--border);border-radius:12px;z-index:1}
+.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin:10px 2px}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.alert-list{display:grid;gap:10px}.alert{background:var(--panel);border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:10px;padding:14px}
+.alert.warning{border-left-color:var(--red)}.alert.watch{border-left-color:var(--orange)}.alert h3{font-size:16px;margin:0 0 7px;line-height:1.35}
+.meta{font-size:11px;color:var(--muted);line-height:1.55;margin-bottom:9px}.alert p{font-size:13px;line-height:1.55;margin:8px 0;color:#dce7f1;white-space:pre-wrap}
+.pill{display:inline-block;padding:3px 7px;border-radius:5px;background:var(--panel2);font-size:10px;margin-right:5px}
+.details{margin-top:9px}.details summary{cursor:pointer;color:#9dccf2;font-size:12px}.details p{color:var(--muted)}
+.empty,.error{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:16px;color:var(--muted);font-size:13px;line-height:1.5}
+.error{border-color:#744848;color:#ffd0d0}.loading{color:var(--muted);padding:15px;font-size:13px}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:25px 15px;border-top:1px solid var(--border);line-height:1.6}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#142438;color:#edf4fb}.leaflet-popup-content{font-family:Arial,sans-serif}
+@media(max-width:600px){h1{font-size:23px}main{padding-left:12px;padding-right:12px}#map{height:330px}#updated{text-align:left}.summary{gap:7px}.stat{padding:10px}.stat strong{font-size:20px}}
+</style>
 </head>
 <body>
-  <header>
-    <div class="header-inner">
-      <h1>Minnesota Emergency & Public Information</h1>
-      <p>Emergency alerts, weather, transportation, and information from across Minnesota.</p>
-      <span class="tag">MINNESOTA INFORMATION DASHBOARD</span>
-    </div>
-  </header>
-
-  <nav>
-    <a href="#alerts">Emergency Alerts</a>
-    <a href="#weather">Weather</a>
-    <a href="#transportation">Transportation</a>
-    <a href="#local">Local Information</a>
-    <a href="#infrastructure">Infrastructure</a>
-  </nav>
-
-  <main>
-    <p class="intro">
-      A centralized public-information dashboard for Minnesota.
-      Information feeds are being connected and verified. Always follow
-      instructions from official emergency-management agencies.
-    </p>
-
-    <h2 class="section-title" id="alerts">Emergency Alerts</h2>
-    <div class="grid">
-      <div class="card">
-        <h3>FEMA IPAWS Alerts</h3>
-        <p>Wireless Emergency Alerts and Emergency Alert System messages relevant to Minnesota.</p>
-        <span class="status">Feed connection pending</span>
-      </div>
-      <div class="card">
-        <h3>National Weather Service</h3>
-        <p>Warnings, watches, advisories, and statements affecting Minnesota.</p>
-        <span class="status">Feed connection pending</span>
-      </div>
-    </div>
-
-    <h2 class="section-title">Minnesota Alert Map</h2>
-    <div class="map-placeholder">
-      Minnesota alert map will appear here when the mapping and data feeds are connected.
-    </div>
-
-    <h2 class="section-title" id="weather">Weather</h2>
-    <div class="grid">
-      <div class="card">
-        <h3>Weather Conditions</h3>
-        <p>Current conditions and forecasts across Minnesota.</p>
-        <span class="status">Coming soon</span>
-      </div>
-      <div class="card">
-        <h3>Severe Weather</h3>
-        <p>Severe weather information and official forecast resources.</p>
-        <span class="status">Coming soon</span>
-      </div>
-    </div>
-
-    <h2 class="section-title" id="transportation">Transportation</h2>
-    <div class="grid">
-      <div class="card">
-        <h3>MnDOT 511</h3>
-        <p>Road conditions, closures, incidents, and construction.</p>
-        <span class="status">Feed connection pending</span>
-      </div>
-      <div class="card">
-        <h3>Public Transportation</h3>
-        <p>Transit service information and disruption notices.</p>
-        <span class="status">Coming soon</span>
-      </div>
-    </div>
-
-    <h2 class="section-title" id="local">Local Emergency Information</h2>
-    <div class="grid">
-      <div class="card">
-        <h3>County & City Alerts</h3>
-        <p>Official local emergency notices and public-safety information.</p>
-        <span class="status">Coming soon</span>
-      </div>
-    </div>
-
-    <h2 class="section-title" id="infrastructure">Infrastructure</h2>
-    <div class="grid">
-      <div class="card">
-        <h3>Utility Outages</h3>
-        <p>Publicly available electric utility outage information.</p>
-        <span class="status">Coming soon</span>
-      </div>
-    </div>
-  </main>
-
-  <footer>
-    Minnesota Emergency & Public Information Dashboard<br>
-    An independent public-information project. Not an official government website.
-  </footer>
+<header><div class="header-inner header-row"><div><h1>Minnesota Emergency Alerts</h1><p class="subtitle">FEMA IPAWS and National Weather Service alerts affecting Minnesota.</p><span class="tag">MINNESOTA ALERT MONITOR</span></div><div id="updated">Connecting to alert feeds…</div></div></header>
+<nav><a href="#active-alerts">Active Alerts</a><a href="#alert-map">Alert Map</a><a href="https://www.weather.gov/" target="_blank" rel="noopener">NWS</a><a href="https://www.ready.gov/alerts" target="_blank" rel="noopener">Emergency Preparedness</a><a href="https://ipawsalerts.app/">National Dashboard</a></nav>
+<main>
+<p class="intro">A Minnesota-focused view of active public warnings and emergency messages. This independent project is not an official government service. Always follow instructions from local authorities and official alerting agencies.</p>
+<div class="summary"><div class="stat"><strong id="totalCount">—</strong><span>ACTIVE ALERTS</span></div><div class="stat"><strong id="nwsCount">—</strong><span>NATIONAL WEATHER SERVICE</span></div><div class="stat"><strong id="femaCount">—</strong><span>FEMA IPAWS</span></div></div>
+<section id="alert-map"><div class="section-head"><div><h2>Minnesota Alert Map</h2><div class="subnote">Mapped alert areas are approximate where source geometry is unavailable.</div></div><button id="refreshButton" type="button">Refresh alerts</button></div><div id="map"></div><div class="legend"><span><i class="dot" style="background:#ff6868"></i>NWS warning</span><span><i class="dot" style="background:#ffbf58"></i>NWS watch/advisory</span><span><i class="dot" style="background:#56a8e8"></i>FEMA IPAWS</span></div></section>
+<section id="active-alerts"><div class="section-head"><div><h2>Active Alert Activity</h2><div class="subnote">Alerts are refreshed automatically about once per minute.</div></div></div><div id="alertList" class="alert-list"><div class="loading">Loading Minnesota alerts…</div></div></section>
+</main>
+<footer>Minnesota Emergency &amp; Public Information Dashboard<br>Independent public-information project. Not affiliated with FEMA, NWS, or any government agency.</footer>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const SUPABASE_URL="https://fpaoeshrqmppbmgahgix.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY="sb_publishable_MaRcElxYWOIVPV3xSBXJWg_R8wWcB9G";
+const NWS_URL="https://api.weather.gov/alerts/active?area=MN";
+const map=L.map("map").setView([46.1,-94.3],6);
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
+const alertLayers=L.layerGroup().addTo(map);
+let refreshInProgress=false;
+function esc(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function dateText(value){if(!value)return"Time unavailable";const d=new Date(value);return Number.isNaN(d.getTime())?"Time unavailable":d.toLocaleString("en-US",{timeZone:"America/Chicago",dateStyle:"medium",timeStyle:"short"})+" CT";}
+function isCurrent(a){return String(a.status||"active").toLowerCase()==="active"&&(!a.expires_at||new Date(a.expires_at)>new Date());}
+function getSeverityClass(a){const s=String(a.severity||"").toLowerCase(),e=String(a.event||a.properties?.event||"").toLowerCase();if(s==="extreme"||s==="severe"||/warning/.test(e))return"warning";if(s==="moderate"||/watch|advisory/.test(e))return"watch";return"";}
+function featureGeometry(a){return a.geometry||a.properties?.geometry||null;}
+function addGeometry(geometry,color,title){if(!geometry)return;try{const layer=L.geoJSON(geometry,{style:{color,weight:2,fillColor:color,fillOpacity:.12}});layer.bindPopup(esc(title));layer.addTo(alertLayers);if(layer.getBounds().isValid())return layer.getBounds().getCenter();}catch(e){console.warn("Could not draw alert geometry",e);}return null;}
+function polygonGeometry(value){if(!value)return null;try{const text=String(value).trim();if(text.startsWith("{"))return JSON.parse(text);const points=text.split(/\s+/).map(pair=>pair.split(",").map(Number)).filter(p=>p.length===2&&p.every(Number.isFinite));if(points.length<3)return null;return{type:"Polygon",coordinates:[points.map(([lat,lon])=>[lon,lat])]};}catch(e){return null;}}
+function makeCard(a,source){const p=a.properties||a;const event=p.event||a.event||"Emergency Alert";const headline=p.headline||a.headline||event;const area=p.areaDesc||a.area_description||a.county||a.state||"Minnesota";const issued=p.sent||p.effective||a.issued_at||a.effective_at;const expires=p.expires||a.expires_at;const severity=p.severity||a.severity||"";const description=p.description||a.description||"";const instruction=p.instruction||a.instruction||"";const sender=p.senderName||a.sender||p.sender||"Issuing authority";const id=a.id||a.cap_identifier||p.id||"";const cls=getSeverityClass({severity,event});return '<article class="alert '+cls+'"><h3>'+esc(headline)+'</h3><div class="meta"><span class="pill">'+esc(source)+'</span>'+(severity?'<span class="pill">'+esc(severity)+'</span>':"")+'<br>'+esc(event)+' · '+esc(area)+'<br>Issued: '+esc(dateText(issued))+' · Expires: '+esc(dateText(expires))+'<br>Source: '+esc(sender)+'</div>'+(description?'<p>'+esc(description)+'</p>':"")+(instruction?'<details class="details"><summary>View instructions</summary><p>'+esc(instruction)+'</p></details>':"")+(id?'<details class="details"><summary>Alert identifier</summary><p>'+esc(id)+'</p></details>':"")+'</article>';}
+async function fetchNws(){const r=await fetch(NWS_URL,{headers:{Accept:"application/geo+json, application/json"},cache:"no-store"});if(!r.ok)throw new Error("NWS returned HTTP "+r.status);const data=await r.json();return(data.features||[]).filter(f=>{const p=f.properties||{};return !p.ends||new Date(p.ends)>new Date();});}
+async function fetchFema(){const columns="id,cap_identifier,sender,source,event,event_code,alert_type,headline,description,instruction,state,state_code,county,county_code,area_description,geocode,polygon,circle,issued_at,effective_at,expires_at,status,raw_cap";const now=new Date().toISOString();const params=new URLSearchParams({select:columns,or:"(state_code.eq.27,state.eq.MN,state.ilike.*Minnesota*)",status:"eq.active",order:"issued_at.desc",limit:"500"});const r=await fetch(SUPABASE_URL+"/rest/v1/alerts?"+params.toString(),{headers:{apikey:SUPABASE_PUBLISHABLE_KEY,Authorization:"Bearer "+SUPABASE_PUBLISHABLE_KEY},cache:"no-store"});if(!r.ok)throw new Error("FEMA database returned HTTP "+r.status);const rows=await r.json();return rows.filter(isCurrent);}
+function addNwsMap(feature){const p=feature.properties||{};const color=getSeverityClass({severity:p.severity,event:p.event})==="warning"?"#ff6868":"#ffbf58";const center=addGeometry(feature.geometry,color,p.headline||p.event||"NWS Alert");if(center)L.circleMarker(center,{radius:5,color,fillColor:color,fillOpacity:.9,weight:1}).bindPopup(esc(p.headline||p.event||"NWS Alert")).addTo(alertLayers);}
+function addFemaMap(a){const geometry=polygonGeometry(a.polygon);let center=addGeometry(geometry,"#56a8e8",a.headline||a.event||"FEMA IPAWS Alert");if(!center&&a.circle){const m=String(a.circle).match(/(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)(?:\s+(\d+(?:\.\d+)?))?/);if(m){const lat=Number(m[1]),lon=Number(m[2]),radius=Number(m[3]||1000);L.circle([lat,lon],{radius,color:"#56a8e8",fillOpacity:.1}).bindPopup(esc(a.headline||a.event||"FEMA IPAWS Alert")).addTo(alertLayers);center=L.latLng(lat,lon);}}if(center)L.circleMarker(center,{radius:6,color:"#56a8e8",fillColor:"#56a8e8",fillOpacity:.9,weight:1}).bindPopup(esc(a.headline||a.event||"FEMA IPAWS Alert")).addTo(alertLayers);}
+async function loadAlerts(){if(refreshInProgress)return;refreshInProgress=true;const button=document.getElementById("refreshButton");button.disabled=true;button.textContent="Refreshing…";const errors=[];let nws=[],fema=[];try{nws=await fetchNws();}catch(e){errors.push("NWS: "+e.message);}try{fema=await fetchFema();}catch(e){errors.push("FEMA: "+e.message);}alertLayers.clearLayers();nws.forEach(addNwsMap);fema.forEach(addFemaMap);document.getElementById("totalCount").textContent=nws.length+fema.length;document.getElementById("nwsCount").textContent=nws.length;document.getElementById("femaCount").textContent=fema.length;const items=[...nws.map(a=>({a,source:"NWS"})),...fema.map(a=>({a,source:"FEMA IPAWS"}))];items.sort((x,y)=>new Date(y.a.properties?.sent||y.a.issued_at||0)-new Date(x.a.properties?.sent||x.a.issued_at||0));const list=document.getElementById("alertList");if(items.length){list.innerHTML=items.map(x=>makeCard(x.a,x.source)).join("");}else if(errors.length){list.innerHTML='<div class="error">We could not retrieve one or more alert feeds.<br>'+errors.map(esc).join("<br>")+'</div>';}else{list.innerHTML='<div class="empty">There are currently no active Minnesota alerts in these feeds.</div>';}if(errors.length){document.getElementById("updated").innerHTML="Last checked: "+esc(new Date().toLocaleTimeString())+"<br>"+errors.map(esc).join("<br>");}else{document.getElementById("updated").textContent="Last updated "+new Date().toLocaleTimeString("en-US",{timeZone:"America/Chicago"})+" CT";}button.disabled=false;button.textContent="Refresh alerts";refreshInProgress=false;}
+document.getElementById("refreshButton").addEventListener("click",loadAlerts);loadAlerts();setInterval(loadAlerts,60000);
+</script>
 </body>
 </html>
