@@ -120,6 +120,15 @@ export default {
     }
 
     if (env.ASSETS) {
+      // Serve the Minnesota dashboard on its own hostname.
+      // The national hostname continues to use the root index.html.
+      if (url.hostname.toLowerCase() === "mn.ipawsalerts.app" &&
+          url.pathname === "/") {
+        const mnUrl = new URL(request.url);
+        mnUrl.pathname = "/mn/index.html";
+        return env.ASSETS.fetch(new Request(mnUrl.toString(), request));
+      }
+
       return env.ASSETS.fetch(request);
     }
 
