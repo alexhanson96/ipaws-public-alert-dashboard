@@ -54,6 +54,17 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:25px 15px;bor
 .extra-links a{color:#9dccf2}
 @media(max-width:760px){.extra-grid{grid-template-columns:1fr}.weather-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
+
+.collapsible-section{margin:22px 0;background:var(--panel);border:1px solid var(--border);border-radius:11px;overflow:hidden}
+.collapsible-section>summary{cursor:pointer;list-style:none;padding:16px;font-size:18px;font-weight:bold;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.collapsible-section>summary::-webkit-details-marker{display:none}
+.collapsible-section>summary:after{content:"＋";font-size:20px;color:var(--accent);font-weight:normal}
+.collapsible-section[open]>summary:after{content:"−"}
+.collapse-note{font-size:11px;font-weight:normal;color:var(--muted)}
+.collapsible-content{padding:0 14px 14px}
+.collapsible-content>.section-head{margin:0 0 12px}
+.collapsible-content>.section-head>div:first-child{display:none}
+
 </style>
 </head>
 <body>
@@ -65,21 +76,21 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:25px 15px;bor
 <section id="alert-map"><div class="section-head"><div><h2>Minnesota Alert Map</h2><div class="subnote">Mapped alert areas are approximate where source geometry is unavailable.</div></div><button id="refreshButton" type="button">Refresh alerts</button></div><div id="map"></div><div class="legend"><span><i class="dot" style="background:#ff6868"></i>NWS warning</span><span><i class="dot" style="background:#ffbf58"></i>NWS watch/advisory</span><span><i class="dot" style="background:#56a8e8"></i>FEMA IPAWS</span></div></section>
 <section id="active-alerts"><div class="section-head"><div><h2>Active Alert Activity</h2><div class="subnote">Alerts are refreshed automatically about once per minute.</div></div></div><div id="alertList" class="alert-list"><div class="loading">Loading Minnesota alerts…</div></div></section>
 
-<section id="weather">
+<details class="collapsible-section" id="weather"><summary>Weather Center <span class="collapse-note">Tap to expand</span></summary><div class="collapsible-content"><section>
 <div class="section-head"><div><h2>Weather Center</h2><div class="subnote">NWS hourly forecast snapshots for major Minnesota regions.</div></div><button type="button" id="refreshWeather">Refresh weather</button></div>
 <div id="weatherStatus" class="feed-status">Checking NWS forecast data…</div><div id="weatherGrid" class="weather-grid"><div class="loading">Loading regional forecasts…</div></div>
 <div class="extra-links"><a href="https://radar.weather.gov/" target="_blank" rel="noopener">NWS interactive radar</a><a href="https://www.weather.gov/mpx/" target="_blank" rel="noopener">NWS Twin Cities forecast office</a><a href="https://www.weather.gov/dlh/" target="_blank" rel="noopener">NWS Duluth forecast office</a></div>
-</section>
-<section id="roads">
+</section></div></details>
+<details class="collapsible-section" id="roads"><summary>Road Conditions &amp; Work Zones <span class="collapse-note">Tap to expand</span></summary><div class="collapsible-content"><section>
 <div class="section-head"><div><h2>Road Conditions &amp; Work Zones</h2><div class="subnote">Public Minnesota Work Zone Data Exchange feed; this is not yet the complete 511 incident/winter-road feed.</div></div><button type="button" id="refreshRoads">Refresh roads</button></div>
 <div id="roadStatus" class="feed-status">Checking MnDOT feed…</div><div id="roadList" class="data-list"><div class="loading">Loading work-zone information…</div></div>
 <div class="extra-links"><a href="https://511mn.org/" target="_blank" rel="noopener">Open Minnesota 511 live traffic map</a><a href="https://www.dot.state.mn.us/traffic/" target="_blank" rel="noopener">MnDOT traffic information</a></div>
-</section>
-<section id="airports">
+</section></div></details>
+<details class="collapsible-section" id="airports"><summary>Minnesota Airport Status <span class="collapse-note">Tap to expand</span></summary><div class="collapsible-content"><section>
 <div class="section-head"><div><h2>Minnesota Airport Status</h2><div class="subnote">FAA-reported airport closures, ground stops, ground delays, and arrival/departure delays.</div></div><button type="button" id="refreshAirports">Refresh airports</button></div>
 <div id="airportStatus" class="feed-status">Checking FAA status feed…</div><div id="airportList" class="data-list"><div class="loading">Loading airport status…</div></div>
 <div class="extra-links"><a href="https://nasstatus.faa.gov/" target="_blank" rel="noopener">FAA National Airspace System Status</a><a href="https://www.faa.gov/air_traffic/flight_info/" target="_blank" rel="noopener">FAA flight information</a></div>
-</section>
+</section></div></details>
 
 </main>
 <footer>Minnesota Emergency &amp; Public Information Dashboard<br>Independent public-information project. Not affiliated with FEMA, NWS, or any government agency.</footer>
@@ -132,6 +143,27 @@ document.getElementById("refreshRoads").addEventListener("click",loadRoads);
 document.getElementById("refreshAirports").addEventListener("click",loadAirports);
 loadWeather();loadRoads();loadAirports();
 setInterval(loadWeather,15*60*1000);setInterval(loadRoads,2*60*1000);setInterval(loadAirports,2*60*1000);
+
+
+/* Remember expanded/collapsed dashboard sections on this device. */
+(function(){
+ const storageKey="mnDashboardSectionStates";
+ const sections=["weather","roads","airports"];
+ let saved={};
+ try{saved=JSON.parse(localStorage.getItem(storageKey)||"{}")||{};}catch(e){saved={};}
+ sections.forEach(id=>{
+  const section=document.getElementById(id);
+  if(!section)return;
+  section.open=saved[id]===true;
+  section.addEventListener("toggle",()=>{
+   try{
+    const current=JSON.parse(localStorage.getItem(storageKey)||"{}")||{};
+    current[id]=section.open;
+    localStorage.setItem(storageKey,JSON.stringify(current));
+   }catch(e){}
+  });
+ });
+})();
 
 </script>
 </body>
