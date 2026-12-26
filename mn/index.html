@@ -35,16 +35,52 @@ button{cursor:pointer}button:hover{border-color:var(--accent)}
 footer{text-align:center;color:var(--muted);font-size:12px;padding:25px 15px;border-top:1px solid var(--border);line-height:1.6}
 .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#142438;color:#edf4fb}.leaflet-popup-content{font-family:Arial,sans-serif}
 @media(max-width:600px){h1{font-size:23px}main{padding-left:12px;padding-right:12px}#map{height:330px}#updated{text-align:left}.summary{gap:7px}.stat{padding:10px}.stat strong{font-size:20px}}
+
+.extra-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.extra-panel{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;min-width:0}
+.extra-panel h3{font-size:15px;margin:0 0 8px}
+.feed-status{font-size:11px;color:var(--muted);margin:0 0 10px}
+.feed-status .ok{color:#8dd6a8}.feed-status .bad{color:#ffaaaa}
+.data-list{display:grid;gap:8px}
+.data-item{padding:10px;background:var(--panel2);border-radius:8px;font-size:12px;line-height:1.5}
+.data-item strong{display:block;font-size:13px;margin-bottom:3px}
+.data-item small{display:block;color:var(--muted);margin-top:4px}
+.weather-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.weather-card{background:var(--panel2);border-radius:8px;padding:10px;min-width:0}
+.weather-card strong{display:block;font-size:12px}
+.weather-temp{font-size:23px;font-weight:bold;margin:6px 0}
+.weather-card span{display:block;color:var(--muted);font-size:11px;line-height:1.4}
+.extra-links{display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;font-size:12px}
+.extra-links a{color:#9dccf2}
+@media(max-width:760px){.extra-grid{grid-template-columns:1fr}.weather-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
 </style>
 </head>
 <body>
 <header><div class="header-inner header-row"><div><h1>Minnesota Emergency Alerts</h1><p class="subtitle">FEMA IPAWS and National Weather Service alerts affecting Minnesota.</p><span class="tag">MINNESOTA ALERT MONITOR</span></div><div id="updated">Connecting to alert feeds…</div></div></header>
-<nav><a href="#active-alerts">Active Alerts</a><a href="#alert-map">Alert Map</a><a href="https://www.weather.gov/" target="_blank" rel="noopener">NWS</a><a href="https://www.ready.gov/alerts" target="_blank" rel="noopener">Emergency Preparedness</a><a href="https://ipawsalerts.app/">National Dashboard</a></nav>
+<nav><a href="#active-alerts">Active Alerts</a><a href="#alert-map">Alert Map</a><a href="#weather">Weather</a><a href="#roads">Road Conditions</a><a href="#airports">Airport Status</a><a href="https://www.ready.gov/alerts" target="_blank" rel="noopener">Emergency Preparedness</a><a href="https://ipawsalerts.app/">National Dashboard</a></nav>
 <main>
 <p class="intro">A Minnesota-focused view of active public warnings and emergency messages. This independent project is not an official government service. Always follow instructions from local authorities and official alerting agencies.</p>
 <div class="summary"><div class="stat"><strong id="totalCount">—</strong><span>ACTIVE ALERTS</span></div><div class="stat"><strong id="nwsCount">—</strong><span>NATIONAL WEATHER SERVICE</span></div><div class="stat"><strong id="femaCount">—</strong><span>FEMA IPAWS</span></div></div>
 <section id="alert-map"><div class="section-head"><div><h2>Minnesota Alert Map</h2><div class="subnote">Mapped alert areas are approximate where source geometry is unavailable.</div></div><button id="refreshButton" type="button">Refresh alerts</button></div><div id="map"></div><div class="legend"><span><i class="dot" style="background:#ff6868"></i>NWS warning</span><span><i class="dot" style="background:#ffbf58"></i>NWS watch/advisory</span><span><i class="dot" style="background:#56a8e8"></i>FEMA IPAWS</span></div></section>
 <section id="active-alerts"><div class="section-head"><div><h2>Active Alert Activity</h2><div class="subnote">Alerts are refreshed automatically about once per minute.</div></div></div><div id="alertList" class="alert-list"><div class="loading">Loading Minnesota alerts…</div></div></section>
+
+<section id="weather">
+<div class="section-head"><div><h2>Weather Center</h2><div class="subnote">NWS hourly forecast snapshots for major Minnesota regions.</div></div><button type="button" id="refreshWeather">Refresh weather</button></div>
+<div id="weatherStatus" class="feed-status">Checking NWS forecast data…</div><div id="weatherGrid" class="weather-grid"><div class="loading">Loading regional forecasts…</div></div>
+<div class="extra-links"><a href="https://radar.weather.gov/" target="_blank" rel="noopener">NWS interactive radar</a><a href="https://www.weather.gov/mpx/" target="_blank" rel="noopener">NWS Twin Cities forecast office</a><a href="https://www.weather.gov/dlh/" target="_blank" rel="noopener">NWS Duluth forecast office</a></div>
+</section>
+<section id="roads">
+<div class="section-head"><div><h2>Road Conditions &amp; Work Zones</h2><div class="subnote">Public Minnesota Work Zone Data Exchange feed; this is not yet the complete 511 incident/winter-road feed.</div></div><button type="button" id="refreshRoads">Refresh roads</button></div>
+<div id="roadStatus" class="feed-status">Checking MnDOT feed…</div><div id="roadList" class="data-list"><div class="loading">Loading work-zone information…</div></div>
+<div class="extra-links"><a href="https://511mn.org/" target="_blank" rel="noopener">Open Minnesota 511 live traffic map</a><a href="https://www.dot.state.mn.us/traffic/" target="_blank" rel="noopener">MnDOT traffic information</a></div>
+</section>
+<section id="airports">
+<div class="section-head"><div><h2>Minnesota Airport Status</h2><div class="subnote">FAA-reported airport closures, ground stops, ground delays, and arrival/departure delays.</div></div><button type="button" id="refreshAirports">Refresh airports</button></div>
+<div id="airportStatus" class="feed-status">Checking FAA status feed…</div><div id="airportList" class="data-list"><div class="loading">Loading airport status…</div></div>
+<div class="extra-links"><a href="https://nasstatus.faa.gov/" target="_blank" rel="noopener">FAA National Airspace System Status</a><a href="https://www.faa.gov/air_traffic/flight_info/" target="_blank" rel="noopener">FAA flight information</a></div>
+</section>
+
 </main>
 <footer>Minnesota Emergency &amp; Public Information Dashboard<br>Independent public-information project. Not affiliated with FEMA, NWS, or any government agency.</footer>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -52,6 +88,25 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:25px 15px;bor
 const SUPABASE_URL="https://fpaoeshrqmppbmgahgix.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY="sb_publishable_MaRcElxYWOIVPV3xSBXJWg_R8wWcB9G";
 const NWS_URL="https://api.weather.gov/alerts/active?area=MN";
+
+const MN_WZDX_URL="https://mn.carsprogram.org/carsapi_v1/api/wzdx";
+const FAA_AIRPORT_URL="https://nasstatus.faa.gov/api/airport-events";
+const weatherPlaces=[
+ {name:"Twin Cities",lat:44.9778,lon:-93.2650},
+ {name:"Duluth",lat:46.7867,lon:-92.1005},
+ {name:"Rochester",lat:44.0121,lon:-92.4802},
+ {name:"St. Cloud",lat:45.5579,lon:-94.1632},
+ {name:"Moorhead",lat:46.8738,lon:-96.7695}
+];
+const mnAirports={MSP:"Minneapolis–St. Paul",DLH:"Duluth",RST:"Rochester",STC:"St. Cloud",BRD:"Brainerd",BJI:"Bemidji",HIB:"Hibbing",INL:"International Falls",TVF:"Thief River Falls",PKD:"Park Rapids"};
+function setFeedStatus(id,message,ok=true){const el=document.getElementById(id);if(el)el.innerHTML='<span class="'+(ok?'ok':'bad')+'">'+esc(message)+'</span>';}
+async function fetchJson(url,headers={}){const r=await fetch(url,{headers,cache:"no-store"});if(!r.ok)throw new Error("HTTP "+r.status);return r.json();}
+function featureProps(feature){return feature?.properties||feature||{};}
+function roadText(p){const c=p.core_details||p;const parts=[];for(const k of ["event_type","eventType","road_names","roadName","direction","description","beginning_cross_street","ending_cross_street","start_date","end_date","startDate","endDate"]){const v=c[k]??p[k];if(v&&typeof v!=="object")parts.push(String(v));}return parts;}
+async function loadRoads(){const list=document.getElementById("roadList");try{const data=await fetchJson(MN_WZDX_URL,{"Accept":"application/json"});const features=Array.isArray(data)?data:(data.features||data.workZones||[]);const active=features.filter(f=>{const p=featureProps(f),c=p.core_details||p;const end=c.end_date||c.endDate||p.end_date;return !end||new Date(end)>new Date();});setFeedStatus("roadStatus","Online · "+active.length+" work-zone records");if(!active.length){list.innerHTML='<div class="empty">The public MnDOT work-zone feed returned no active work-zone records. This does not mean all roads are clear; check the full 511 map.</div>';return;}list.innerHTML=active.slice(0,60).map(f=>{const p=featureProps(f),c=p.core_details||p;const title=c.road_names||c.roadName||c.event_type||c.eventType||"Road work / work zone";const details=roadText(p).filter(x=>x!==title).join(" · ");return '<div class="data-item"><strong>'+esc(title)+'</strong>'+esc(details||c.description||"Work-zone information supplied by MnDOT.")+'</div>';}).join("");}catch(e){setFeedStatus("roadStatus","Unavailable · "+e.message,false);list.innerHTML='<div class="error">Could not load the public MnDOT work-zone feed. The full Minnesota 511 map remains available using the link below.</div>';}}
+async function loadAirports(){const list=document.getElementById("airportList");try{const data=await fetchJson(FAA_AIRPORT_URL,{"Accept":"application/json"});const rows=(Array.isArray(data)?data:[]).filter(a=>mnAirports[a.airportId]);const active=[];for(const a of rows){const events=["groundStop","groundDelay","airportClosure","arrivalDelay","departureDelay","deicing","freeForm"];for(const key of events){const v=a[key];if(v){active.push({airport:a,kind:key,event:v});}}}setFeedStatus("airportStatus","Online · FAA feed checked "+new Date().toLocaleTimeString());if(!active.length){list.innerHTML='<div class="empty">No FAA-reported ground stops, ground delay programs, closures, or delay events are currently listed for the Minnesota airports in this dashboard. Airline-specific delays may still occur.</div>';return;}list.innerHTML=active.map(x=>{const a=x.airport,v=x.event;const labels={groundStop:"Ground stop",groundDelay:"Ground delay program",airportClosure:"Airport closure",arrivalDelay:"Arrival delays",departureDelay:"Departure delays",deicing:"Deicing",freeForm:"Airport notice"};const bits=[];if(typeof v==="object"){for(const k of ["reason","simpleText","text","avg","averageDelay","max","delay","startTime","endTime","eventTime","expTime","updatedAt"]){if(v[k])bits.push(String(v[k]));}}else bits.push(String(v));return '<div class="data-item"><strong>'+esc(mnAirports[a.airportId])+' ('+esc(a.airportId)+') · '+esc(labels[x.kind])+'</strong>'+esc(bits.join(" · ")||"FAA event reported; see official status for details.")+'<small>Source: FAA National Airspace System Status</small></div>';}).join("");}catch(e){setFeedStatus("airportStatus","Unavailable · "+e.message,false);list.innerHTML='<div class="error">Could not load the FAA airport status feed. Use the FAA status link below to check current conditions.</div>';}}
+async function loadWeather(){const grid=document.getElementById("weatherGrid");try{const cards=await Promise.all(weatherPlaces.map(async place=>{const point=await fetchJson("https://api.weather.gov/points/"+place.lat+","+place.lon,{"Accept":"application/geo+json","User-Agent":"IPAWSAlertMonitoringService/1.0 contact: info@ipawsalerts.app"});const url=point.properties?.forecastHourly;if(!url)throw new Error("Hourly forecast unavailable for "+place.name);const forecast=await fetchJson(url,{"Accept":"application/geo+json","User-Agent":"IPAWSAlertMonitoringService/1.0 contact: info@ipawsalerts.app"});const periods=forecast.properties?.periods||[];return {place,period:periods[0]};}));grid.innerHTML=cards.map(x=>{const p=x.period;if(!p)return '<div class="weather-card"><strong>'+esc(x.place.name)+'</strong><span>Forecast unavailable</span></div>';return '<div class="weather-card"><strong>'+esc(x.place.name)+'</strong><div class="weather-temp">'+esc(p.temperature)+'°'+esc(p.temperatureUnit||"F")+'</div><span>'+esc(p.shortForecast||"Forecast unavailable")+'</span><span>'+esc(p.windSpeed||"")+' '+esc(p.windDirection||"")+'</span><small>'+esc(p.startTime?new Date(p.startTime).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}):"")+'</small></div>';}).join("");setFeedStatus("weatherStatus","Online · NWS hourly forecast · checked "+new Date().toLocaleTimeString());}catch(e){setFeedStatus("weatherStatus","Unavailable · "+e.message,false);grid.innerHTML='<div class="error">Could not load one or more NWS regional forecasts. Try refreshing in a moment.</div>';}}
+
 const map=L.map("map").setView([46.1,-94.3],6);
 L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
 const alertLayers=L.layerGroup().addTo(map);
@@ -70,6 +125,13 @@ function addNwsMap(feature){const p=feature.properties||{};const color=getSeveri
 function addFemaMap(a){const geometry=polygonGeometry(a.polygon);let center=addGeometry(geometry,"#56a8e8",a.headline||a.event||"FEMA IPAWS Alert");if(!center&&a.circle){const m=String(a.circle).match(/(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)(?:\s+(\d+(?:\.\d+)?))?/);if(m){const lat=Number(m[1]),lon=Number(m[2]),radius=Number(m[3]||1000);L.circle([lat,lon],{radius,color:"#56a8e8",fillOpacity:.1}).bindPopup(esc(a.headline||a.event||"FEMA IPAWS Alert")).addTo(alertLayers);center=L.latLng(lat,lon);}}if(center)L.circleMarker(center,{radius:6,color:"#56a8e8",fillColor:"#56a8e8",fillOpacity:.9,weight:1}).bindPopup(esc(a.headline||a.event||"FEMA IPAWS Alert")).addTo(alertLayers);}
 async function loadAlerts(){if(refreshInProgress)return;refreshInProgress=true;const button=document.getElementById("refreshButton");button.disabled=true;button.textContent="Refreshing…";const errors=[];let nws=[],fema=[];try{nws=await fetchNws();}catch(e){errors.push("NWS: "+e.message);}try{fema=await fetchFema();}catch(e){errors.push("FEMA: "+e.message);}alertLayers.clearLayers();nws.forEach(addNwsMap);fema.forEach(addFemaMap);document.getElementById("totalCount").textContent=nws.length+fema.length;document.getElementById("nwsCount").textContent=nws.length;document.getElementById("femaCount").textContent=fema.length;const items=[...nws.map(a=>({a,source:"NWS"})),...fema.map(a=>({a,source:"FEMA IPAWS"}))];items.sort((x,y)=>new Date(y.a.properties?.sent||y.a.issued_at||0)-new Date(x.a.properties?.sent||x.a.issued_at||0));const list=document.getElementById("alertList");if(items.length){list.innerHTML=items.map(x=>makeCard(x.a,x.source)).join("");}else if(errors.length){list.innerHTML='<div class="error">We could not retrieve one or more alert feeds.<br>'+errors.map(esc).join("<br>")+'</div>';}else{list.innerHTML='<div class="empty">There are currently no active Minnesota alerts in these feeds.</div>';}if(errors.length){document.getElementById("updated").innerHTML="Last checked: "+esc(new Date().toLocaleTimeString())+"<br>"+errors.map(esc).join("<br>");}else{document.getElementById("updated").textContent="Last updated "+new Date().toLocaleTimeString("en-US",{timeZone:"America/Chicago"})+" CT";}button.disabled=false;button.textContent="Refresh alerts";refreshInProgress=false;}
 document.getElementById("refreshButton").addEventListener("click",loadAlerts);loadAlerts();setInterval(loadAlerts,60000);
+
+document.getElementById("refreshWeather").addEventListener("click",loadWeather);
+document.getElementById("refreshRoads").addEventListener("click",loadRoads);
+document.getElementById("refreshAirports").addEventListener("click",loadAirports);
+loadWeather();loadRoads();loadAirports();
+setInterval(loadWeather,15*60*1000);setInterval(loadRoads,2*60*1000);setInterval(loadAirports,2*60*1000);
+
 </script>
 </body>
 </html>
