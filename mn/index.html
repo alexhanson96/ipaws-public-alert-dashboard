@@ -1,0 +1,236 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10243a">
+  <title>Minnesota Emergency & Public Information</title>
+  <meta name="description" content="Minnesota emergency alerts, weather, transportation, and public information.">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1420;
+      --panel: #142438;
+      --panel2: #1b3048;
+      --text: #edf4fb;
+      --muted: #a9bacb;
+      --accent: #56a8e8;
+      --border: #2b4056;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Arial, Helvetica, sans-serif;
+    }
+
+    header {
+      padding: 25px 18px;
+      background: linear-gradient(135deg, #10243a, #1b4262);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header-inner, main {
+      max-width: 1150px;
+      margin: auto;
+    }
+
+    h1 { margin: 0 0 8px; font-size: 27px; }
+    header p { margin: 0; color: #c4d8e9; line-height: 1.5; }
+
+    .tag {
+      display: inline-block;
+      margin-top: 14px;
+      padding: 6px 10px;
+      border-radius: 20px;
+      background: #28547a;
+      font-size: 11px;
+      font-weight: bold;
+      letter-spacing: .7px;
+    }
+
+    nav {
+      display: flex;
+      gap: 9px;
+      padding: 14px 18px;
+      overflow-x: auto;
+      background: #101d2c;
+      border-bottom: 1px solid var(--border);
+    }
+
+    nav a {
+      flex: 0 0 auto;
+      color: var(--text);
+      text-decoration: none;
+      padding: 9px 13px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 13px;
+    }
+
+    main { padding: 20px 16px 45px; }
+
+    .intro {
+      color: var(--muted);
+      line-height: 1.6;
+      margin-bottom: 22px;
+    }
+
+    .section-title {
+      margin: 28px 0 12px;
+      font-size: 19px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 13px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 17px;
+      min-height: 125px;
+    }
+
+    .card h3 { margin: 0 0 9px; font-size: 16px; }
+    .card p { color: var(--muted); line-height: 1.5; margin: 0; font-size: 13px; }
+
+    .status {
+      display: inline-block;
+      margin-top: 13px;
+      color: #a9bacb;
+      font-size: 11px;
+      background: var(--panel2);
+      padding: 5px 8px;
+      border-radius: 5px;
+    }
+
+    .map-placeholder {
+      min-height: 260px;
+      display: grid;
+      place-items: center;
+      text-align: center;
+      background: #172b3e;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      color: var(--muted);
+      padding: 20px;
+    }
+
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+      padding: 25px 15px;
+      border-top: 1px solid var(--border);
+    }
+
+    @media (max-width: 600px) {
+      h1 { font-size: 23px; }
+      main { padding-left: 12px; padding-right: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <h1>Minnesota Emergency & Public Information</h1>
+      <p>Emergency alerts, weather, transportation, and information from across Minnesota.</p>
+      <span class="tag">MINNESOTA INFORMATION DASHBOARD</span>
+    </div>
+  </header>
+
+  <nav>
+    <a href="#alerts">Emergency Alerts</a>
+    <a href="#weather">Weather</a>
+    <a href="#transportation">Transportation</a>
+    <a href="#local">Local Information</a>
+    <a href="#infrastructure">Infrastructure</a>
+  </nav>
+
+  <main>
+    <p class="intro">
+      A centralized public-information dashboard for Minnesota.
+      Information feeds are being connected and verified. Always follow
+      instructions from official emergency-management agencies.
+    </p>
+
+    <h2 class="section-title" id="alerts">Emergency Alerts</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>FEMA IPAWS Alerts</h3>
+        <p>Wireless Emergency Alerts and Emergency Alert System messages relevant to Minnesota.</p>
+        <span class="status">Feed connection pending</span>
+      </div>
+      <div class="card">
+        <h3>National Weather Service</h3>
+        <p>Warnings, watches, advisories, and statements affecting Minnesota.</p>
+        <span class="status">Feed connection pending</span>
+      </div>
+    </div>
+
+    <h2 class="section-title">Minnesota Alert Map</h2>
+    <div class="map-placeholder">
+      Minnesota alert map will appear here when the mapping and data feeds are connected.
+    </div>
+
+    <h2 class="section-title" id="weather">Weather</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>Weather Conditions</h3>
+        <p>Current conditions and forecasts across Minnesota.</p>
+        <span class="status">Coming soon</span>
+      </div>
+      <div class="card">
+        <h3>Severe Weather</h3>
+        <p>Severe weather information and official forecast resources.</p>
+        <span class="status">Coming soon</span>
+      </div>
+    </div>
+
+    <h2 class="section-title" id="transportation">Transportation</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>MnDOT 511</h3>
+        <p>Road conditions, closures, incidents, and construction.</p>
+        <span class="status">Feed connection pending</span>
+      </div>
+      <div class="card">
+        <h3>Public Transportation</h3>
+        <p>Transit service information and disruption notices.</p>
+        <span class="status">Coming soon</span>
+      </div>
+    </div>
+
+    <h2 class="section-title" id="local">Local Emergency Information</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>County & City Alerts</h3>
+        <p>Official local emergency notices and public-safety information.</p>
+        <span class="status">Coming soon</span>
+      </div>
+    </div>
+
+    <h2 class="section-title" id="infrastructure">Infrastructure</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>Utility Outages</h3>
+        <p>Publicly available electric utility outage information.</p>
+        <span class="status">Coming soon</span>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    Minnesota Emergency & Public Information Dashboard<br>
+    An independent public-information project. Not an official government website.
+  </footer>
+</body>
+</html>
