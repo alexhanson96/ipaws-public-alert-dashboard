@@ -9,6 +9,6 @@
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
-    "run_worker_first": ["/health*"]
+    "run_worker_first": ["/*"]
   }
 }
