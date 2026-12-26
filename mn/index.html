@@ -65,15 +65,29 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:25px 15px;bor
 .collapsible-content>.section-head{margin:0 0 12px}
 .collapsible-content>.section-head>div:first-child{display:none}
 
+
+.map-actions{display:flex;gap:8px;flex-wrap:wrap}
+.section-description{font-size:13px;line-height:1.55;color:var(--muted);margin:0 0 14px}
+.tv-grid,.social-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.tv-card,.social-card{background:var(--panel2);border:1px solid var(--border);border-radius:9px;padding:12px;min-width:0}
+.tv-card h3,.social-card h3{font-size:14px;margin:0 0 10px}
+.tv-card p,.social-card p{font-size:12px;color:var(--muted);line-height:1.5}
+.tv-card a,.social-card a{color:#9dccf2;font-size:12px}
+.video-frame{position:relative;width:100%;aspect-ratio:16/9;background:#050a10;border-radius:7px;overflow:hidden;margin-bottom:9px}
+.video-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.social-card .twitter-timeline{display:block;max-width:100%}
+#radarToggle[aria-pressed="true"]{border-color:#56a8e8;background:#234d70}
+@media(max-width:760px){.tv-grid,.social-grid{grid-template-columns:1fr}}
+
 </style>
 </head>
 <body>
 <header><div class="header-inner header-row"><div><h1>Minnesota Emergency Alerts</h1><p class="subtitle">FEMA IPAWS and National Weather Service alerts affecting Minnesota.</p><span class="tag">MINNESOTA ALERT MONITOR</span></div><div id="updated">Connecting to alert feeds…</div></div></header>
-<nav><a href="#active-alerts">Active Alerts</a><a href="#alert-map">Alert Map</a><a href="#weather">Weather</a><a href="#roads">Road Conditions</a><a href="#airports">Airport Status</a><a href="https://www.ready.gov/alerts" target="_blank" rel="noopener">Emergency Preparedness</a><a href="https://ipawsalerts.app/">National Dashboard</a></nav>
+<nav><a href="#active-alerts">Active Alerts</a><a href="#alert-map">Alert Map</a><a href="#weather">Weather</a><a href="#roads">Road Conditions</a><a href="#airports">Airport Status</a><a href="#live-tv">Live TV</a><a href="#social-feeds">Official Social</a><a href="https://www.ready.gov/alerts" target="_blank" rel="noopener">Emergency Preparedness</a><a href="https://ipawsalerts.app/">National Dashboard</a></nav>
 <main>
 <p class="intro">A Minnesota-focused view of active public warnings and emergency messages. This independent project is not an official government service. Always follow instructions from local authorities and official alerting agencies.</p>
 <div class="summary"><div class="stat"><strong id="totalCount">—</strong><span>ACTIVE ALERTS</span></div><div class="stat"><strong id="nwsCount">—</strong><span>NATIONAL WEATHER SERVICE</span></div><div class="stat"><strong id="femaCount">—</strong><span>FEMA IPAWS</span></div></div>
-<section id="alert-map"><div class="section-head"><div><h2>Minnesota Alert Map</h2><div class="subnote">Mapped alert areas are approximate where source geometry is unavailable.</div></div><button id="refreshButton" type="button">Refresh alerts</button></div><div id="map"></div><div class="legend"><span><i class="dot" style="background:#ff6868"></i>NWS warning</span><span><i class="dot" style="background:#ffbf58"></i>NWS watch/advisory</span><span><i class="dot" style="background:#56a8e8"></i>FEMA IPAWS</span></div></section>
+<section id="alert-map"><div class="section-head"><div><h2>Minnesota Alert Map</h2><div class="subnote">Mapped alert areas are approximate where source geometry is unavailable.</div></div><div class="map-actions"><button id="radarToggle" type="button" aria-pressed="false">Show radar</button><button id="refreshButton" type="button">Refresh alerts</button></div></div><div id="map"></div><div class="legend"><span><i class="dot" style="background:#ff6868"></i>NWS warning</span><span><i class="dot" style="background:#ffbf58"></i>NWS watch/advisory</span><span><i class="dot" style="background:#56a8e8"></i>FEMA IPAWS</span></div></section>
 <section id="active-alerts"><div class="section-head"><div><h2>Active Alert Activity</h2><div class="subnote">Alerts are refreshed automatically about once per minute.</div></div></div><div id="alertList" class="alert-list"><div class="loading">Loading Minnesota alerts…</div></div></section>
 
 <details class="collapsible-section" id="weather"><summary>Weather Center <span class="collapse-note">Tap to expand</span></summary><div class="collapsible-content"><section>
@@ -91,6 +105,25 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:25px 15px;bor
 <div id="airportStatus" class="feed-status">Checking FAA status feed…</div><div id="airportList" class="data-list"><div class="loading">Loading airport status…</div></div>
 <div class="extra-links"><a href="https://nasstatus.faa.gov/" target="_blank" rel="noopener">FAA National Airspace System Status</a><a href="https://www.faa.gov/air_traffic/flight_info/" target="_blank" rel="noopener">FAA flight information</a></div>
 </section></div></details>
+<details class="collapsible-section" id="live-tv"><summary>Live Minnesota Television <span class="collapse-note">Tap to expand</span></summary><div class="collapsible-content">
+<p class="section-description">Publicly available live news streams and station video. Streams may be interrupted by station programming, geographic restrictions, or platform availability.</p>
+<div class="tv-grid">
+ <div class="tv-card"><h3>KSTP 5 Eyewitness News</h3><div class="video-frame"><iframe src="https://www.youtube.com/embed/live_stream?channel=UCVBmhZPjBx0DsvQKQYYDGxw" title="KSTP live stream" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe></div><a href="https://www.youtube.com/@KSTPTV/live" target="_blank" rel="noopener">Open KSTP live stream</a></div>
+ <div class="tv-card"><h3>FOX 9 Minneapolis–St. Paul</h3><div class="video-frame"><iframe src="https://www.youtube.com/embed/live_stream?channel=UClwddNv0Cr6SIEGkzVK886w" title="FOX 9 live stream" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe></div><a href="https://www.fox9.com/live" target="_blank" rel="noopener">Open FOX 9 live stream</a></div>
+ <div class="tv-card"><h3>WCCO / CBS Minnesota</h3><p>Live local news coverage from CBS Minnesota.</p><a href="https://www.cbsnews.com/minnesota/live/" target="_blank" rel="noopener">Watch CBS Minnesota live</a> · <a href="https://www.youtube.com/@wcco" target="_blank" rel="noopener">WCCO YouTube</a></div>
+ <div class="tv-card"><h3>KARE 11</h3><p>Live and streaming coverage from KARE 11.</p><a href="https://tv.kare11.com/" target="_blank" rel="noopener">Open KARE 11 Streaming Now</a></div>
+</div>
+</div></details>
+<details class="collapsible-section" id="social-feeds"><summary>Official Minnesota Social Media Feeds <span class="collapse-note">Tap to expand</span></summary><div class="collapsible-content">
+<p class="section-description">Recent posts from selected public-safety, weather, and transportation accounts. Social media is supplemental; use official alert feeds and emergency services for urgent information.</p>
+<div class="social-grid">
+ <div class="social-card"><h3>National Weather Service Twin Cities</h3><a class="twitter-timeline" data-height="360" href="https://twitter.com/NWSTwinCities?ref_src=twsrc%5Etfw">Posts by @NWSTwinCities</a><p><a href="https://x.com/NWSTwinCities" target="_blank" rel="noopener">Open @NWSTwinCities on X</a></p></div>
+ <div class="social-card"><h3>Minnesota BCA</h3><a class="twitter-timeline" data-height="360" href="https://twitter.com/MnDPS_BCA?ref_src=twsrc%5Etfw">Posts by @MnDPS_BCA</a><p><a href="https://x.com/MnDPS_BCA" target="_blank" rel="noopener">Open @MnDPS_BCA on X</a></p></div>
+ <div class="social-card"><h3>Minneapolis Police</h3><a class="twitter-timeline" data-height="360" href="https://twitter.com/MinneapolisPD?ref_src=twsrc%5Etfw">Posts by @MinneapolisPD</a><p><a href="https://x.com/MinneapolisPD" target="_blank" rel="noopener">Open @MinneapolisPD on X</a></p></div>
+ <div class="social-card"><h3>Saint Paul Police</h3><a class="twitter-timeline" data-height="360" href="https://twitter.com/SPPDMN?ref_src=twsrc%5Etfw">Posts by @SPPDMN</a><p><a href="https://x.com/SPPDMN" target="_blank" rel="noopener">Open @SPPDMN on X</a></p></div>
+ <div class="social-card"><h3>MnDOT Statewide</h3><a class="twitter-timeline" data-height="360" href="https://twitter.com/mndot?ref_src=twsrc%5Etfw">Posts by @mndot</a><p><a href="https://x.com/mndot" target="_blank" rel="noopener">Open @mndot on X</a> · <a href="https://x.com/mndotmetro" target="_blank" rel="noopener">@mndotmetro (Metro)</a></p></div>
+</div>
+</div></details>
 
 </main>
 <footer>Minnesota Emergency &amp; Public Information Dashboard<br>Independent public-information project. Not affiliated with FEMA, NWS, or any government agency.</footer>
@@ -122,6 +155,19 @@ async function loadWeather(){const grid=document.getElementById("weatherGrid");t
 const map=L.map("map").setView([46.1,-94.3],6);
 L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
 const alertLayers=L.layerGroup().addTo(map);
+
+/* NOAA/NWS national radar mosaic overlay; off by default. */
+const radarLayer=L.tileLayer.wms("https://mapservices.weather.noaa.gov/eventdriven/services/radar/radar_base_reflectivity_time/ImageServer/WMSServer",{
+ layers:"0",format:"image/png",transparent:true,version:"1.1.1",opacity:0.58,
+ attribution:"Radar: NOAA/National Weather Service"
+});
+const radarToggle=document.getElementById("radarToggle");
+radarToggle.addEventListener("click",()=>{
+ const enabled=map.hasLayer(radarLayer);
+ if(enabled){map.removeLayer(radarLayer);radarToggle.textContent="Show radar";radarToggle.setAttribute("aria-pressed","false");}
+ else{radarLayer.addTo(map);radarToggle.textContent="Hide radar";radarToggle.setAttribute("aria-pressed","true");}
+});
+
 let refreshInProgress=false;
 function esc(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function dateText(value){if(!value)return"Time unavailable";const d=new Date(value);return Number.isNaN(d.getTime())?"Time unavailable":d.toLocaleString("en-US",{timeZone:"America/Chicago",dateStyle:"medium",timeStyle:"short"})+" CT";}
@@ -148,7 +194,7 @@ setInterval(loadWeather,15*60*1000);setInterval(loadRoads,2*60*1000);setInterval
 /* Remember expanded/collapsed dashboard sections on this device. */
 (function(){
  const storageKey="mnDashboardSectionStates";
- const sections=["weather","roads","airports"];
+ const sections=["weather","roads","airports","live-tv","social-feeds"];
  let saved={};
  try{saved=JSON.parse(localStorage.getItem(storageKey)||"{}")||{};}catch(e){saved={};}
  sections.forEach(id=>{
@@ -166,5 +212,6 @@ setInterval(loadWeather,15*60*1000);setInterval(loadRoads,2*60*1000);setInterval
 })();
 
 </script>
+<script async src="https://platform.twitter.com/widgets.js" charset="utf-8"></script>
 </body>
 </html>
