@@ -107,6 +107,49 @@ export default {
       });
     }
 
+
+    // Public, read-only proxy for the Minnesota DOT WZDx feed.
+    if (url.pathname === "/api/mndot-wzdx") {
+      try {
+        const upstream = await fetch("https://mn.carsprogram.org/carsapi_v1/api/wzdx", {
+          headers: { "Accept": "application/geo+json, application/json" },
+          signal: AbortSignal.timeout(12000)
+        });
+        const body = await upstream.text();
+        return new Response(body, {
+          status: upstream.status,
+          headers: {
+            "Content-Type": upstream.headers.get("Content-Type") || "application/geo+json; charset=utf-8",
+            "Cache-Control": "public, max-age=60",
+            "Access-Control-Allow-Origin": "*"
+          }
+        });
+      } catch (error) {
+        return jsonResponse({ error: error.message || String(error) }, 502);
+      }
+    }
+
+    // Public, read-only proxy for FAA airport events.
+    if (url.pathname === "/api/faa-airports") {
+      try {
+        const upstream = await fetch("https://nasstatus.faa.gov/api/airport-events", {
+          headers: { "Accept": "application/json" },
+          signal: AbortSignal.timeout(12000)
+        });
+        const body = await upstream.text();
+        return new Response(body, {
+          status: upstream.status,
+          headers: {
+            "Content-Type": upstream.headers.get("Content-Type") || "application/json; charset=utf-8",
+            "Cache-Control": "public, max-age=60",
+            "Access-Control-Allow-Origin": "*"
+          }
+        });
+      } catch (error) {
+        return jsonResponse({ error: error.message || String(error) }, 502);
+      }
+    }
+
     if (url.pathname === "/health") {
       if (request.method !== "GET") {
         return jsonResponse(
