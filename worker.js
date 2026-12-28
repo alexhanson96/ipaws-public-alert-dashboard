@@ -109,7 +109,7 @@ function weaShortText(row){
   for(const info of infos){
     const parameters=Array.isArray(info?.parameter)?info.parameter:(info?.parameter?[info.parameter]:[]);
     for(const parameter of parameters){
-      const name=String(parameter?.valueName?.["#text"]??parameter?.valueName??"").trim().toUpperCase();
+      const name=String(parameter?.valueName?.["#text"]??parameter?.valueName??parameter?.valuename?.["#text"]??parameter?.valuename??"").trim().toUpperCase();
       if(name!=="CMAMTEXT")continue;
       const value=parameter?.value?.["#text"]??parameter?.value;
       if(typeof value==="string"&&value.trim())return value.trim().replace(/\\s+/g," ").slice(0,90);
