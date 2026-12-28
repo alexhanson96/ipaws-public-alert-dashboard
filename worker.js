@@ -164,7 +164,7 @@ async function handlePushApi(request,env){
 }
 async function processPushAlerts(env){
   requirePushConfig(env);
-  const now=new Date(),cutoff=new Date(now.getTime()-12*60*1000).toISOString();
+  const now=new Date(),cutoff=new Date(now.getTime()-30*60*1000).toISOString();
   const query=new URLSearchParams({select:"id,cap_identifier,event,event_code,alert_type,headline,state,state_code,county,county_code,area_description,geocode,source,sender,raw_cap,issued_at,expires_at,created_at,status,description",
     created_at:"gte."+cutoff,status:"eq.active",expires_at:"gt."+now.toISOString(),order:"created_at.asc",limit:"250"});
   const [alerts,subscriptions]=await Promise.all([
