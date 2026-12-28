@@ -66,7 +66,11 @@ function validOrigin(request){
 }
 function alertCategory(row){
   const source=String(row.source||"").toUpperCase(),type=String(row.alert_type||"").toUpperCase();
-  if(source.includes("NWS")||type==="NWS")return "NWS";
+  const cap=JSON.stringify(row.raw_cap||{});
+  const issuingMetadata=[row.sender||"",cap].join(" ");
+  // A NWS-issued alert can be distributed through FEMA WEA; do not treat it
+  // as a FEMA-originated IPAWS alert for this initial push test.
+  if(/\\bNWS\\b|NATIONAL WEATHER SERVICE|NOAA\\.GOV|W-NWS/i.test(issuingMetadata)||source.includes("NWS")||type==="NWS")return "";
   if(source.includes("PUBLICWEA")||source.includes("WEA")||type==="WEA")return "WEA";
   if(source.includes("EAS")||type==="EAS"||type==="CEM"||type==="RWT")return "EAS";
   return "";
@@ -149,7 +153,7 @@ async function handlePushApi(request,env){
 async function processPushAlerts(env){
   requirePushConfig(env);
   const now=new Date(),cutoff=new Date(now.getTime()-12*60*1000).toISOString();
-  const query=new URLSearchParams({select:"id,cap_identifier,event,event_code,alert_type,headline,state,state_code,county,county_code,area_description,geocode,source,issued_at,expires_at,created_at,status,description",
+  const query=new URLSearchParams({select:"id,cap_identifier,event,event_code,alert_type,headline,state,state_code,county,county_code,area_description,geocode,source,sender,raw_cap,issued_at,expires_at,created_at,status,description",
     created_at:"gte."+cutoff,status:"eq.active",expires_at:"gt."+now.toISOString(),order:"created_at.asc",limit:"250"});
   const [alerts,subscriptions]=await Promise.all([
     supabaseRequest(env,"alerts?"+query.toString()),
@@ -158,7 +162,6 @@ async function processPushAlerts(env){
   if(!alerts?.length||!subscriptions?.length)return;
   for(const alert of alerts){
     const category=alertCategory(alert);if(!category)continue;
-    if(isTestAlert(alert)){} 
     const states=alertStates(alert);
     const key=String(alert.cap_identifier||alert.id);
     for(const record of subscriptions){
