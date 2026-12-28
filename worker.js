@@ -54,11 +54,15 @@ function supabaseHeaders(env,extra={}){
     "Content-Type":"application/json",...extra};
 }
 async function supabaseRequest(env,path,options={}){
-  const response=await fetch(SUPABASE_URL+"/rest/v1/"+path,{...options,headers:supabaseHeaders(env,options.headers||{})});
-  if(!response.ok)throw new Error("Supabase push storage returned HTTP "+response.status+": "+(await response.text()).slice(0,500));
-  if(response.status===204)return null;
-  const text=await response.text();
-  return text?JSON.parse(text):null;
+  try{
+    const response=await fetch(SUPABASE_URL+"/rest/v1/"+path,{...options,headers:supabaseHeaders(env,options.headers||{})});
+    if(!response.ok)throw new Error("HTTP "+response.status+": "+(await response.text()).slice(0,500));
+    if(response.status===204)return null;
+    const text=await response.text();
+    return text?JSON.parse(text):null;
+  }catch(error){
+    throw new Error("Supabase request failed for "+path+": "+(error?.message||String(error)));
+  }
 }
 function validOrigin(request){
   const origin=request.headers.get("Origin");
@@ -202,7 +206,9 @@ async function processPushAlerts(env){
 
 export default {
   async scheduled(controller,env,ctx){
-    ctx.waitUntil(processPushAlerts(env).catch(error=>console.error("Scheduled push delivery failed:",error)));
+    ctx.waitUntil(processPushAlerts(env).catch(error=>{
+      console.error("Scheduled push delivery failed:",JSON.stringify({message:error?.message||String(error),stack:error?.stack||null}));
+    }));
   },
   async fetch(request,env){
     const url=new URL(request.url);
