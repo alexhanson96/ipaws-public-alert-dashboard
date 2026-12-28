@@ -1,0 +1,8 @@
+{
+  "name": "ipaws-alert-monitoring-service",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mmmike/web-push": "1.5.0"
+  }
+}
