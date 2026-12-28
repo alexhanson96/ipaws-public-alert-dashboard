@@ -103,6 +103,20 @@ function isTestAlert(row){
 function alertLocation(row){
   return [row.county,row.state].filter(Boolean).join(", ")||String(row.area_description||"United States").slice(0,100);
 }
+function weaShortText(row){
+  const raw=row.raw_cap||{};
+  const infos=Array.isArray(raw.info)?raw.info:(raw.info?[raw.info]:[]);
+  for(const info of infos){
+    const parameters=Array.isArray(info?.parameter)?info.parameter:(info?.parameter?[info.parameter]:[]);
+    for(const parameter of parameters){
+      const name=String(parameter?.valueName?.["#text"]??parameter?.valueName??"").trim().toUpperCase();
+      if(name!=="CMAMTEXT")continue;
+      const value=parameter?.value?.["#text"]??parameter?.value;
+      if(typeof value==="string"&&value.trim())return value.trim().replace(/\\s+/g," ").slice(0,90);
+    }
+  }
+  return "";
+}
 async function sendToSubscription(env,record,payload){
   return await sendPushNotification(record.subscription,payload,{
     publicKey:env.VAPID_PUBLIC_KEY,privateKey:env.VAPID_PRIVATE_KEY,subject:env.VAPID_SUBJECT
@@ -190,7 +204,9 @@ async function processPushAlerts(env){
       if(existing?.length)continue;
       const event=String(alert.event||alert.headline||"Emergency alert").slice(0,100);
       const title=category==="NWS"?"New NWS Alert":category==="WEA"?"New FEMA Wireless Emergency Alert":"New FEMA Emergency Alert System Alert";
-      const body=[event,alertLocation(alert)].filter(Boolean).join(" — ").slice(0,170);
+      const context=[event,alertLocation(alert)].filter(Boolean).join(" — ").slice(0,140);
+      const shortText=category==="WEA"?weaShortText(alert):"";
+      const body=shortText?context+"\\n"+shortText:context.slice(0,170);
       try{
         const delivered=await sendToSubscription(env,record,{title,body,url:"https://ipawsalerts.app/?alert="+encodeURIComponent(alert.id),tag:"ipaws-alert-"+String(alert.id)});
         if(!delivered){
