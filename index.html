@@ -614,7 +614,6 @@ function selectedPushPreferences(){
   const categories=[];
   if(document.getElementById("pushFemaWea").checked)categories.push("WEA");
   if(document.getElementById("pushFemaEas").checked)categories.push("EAS");
-  if(document.getElementById("pushNws").checked)
   return {states,categories,include_tests:document.getElementById("pushIncludeTests").checked};
 }
 async function pushApi(path,body){
