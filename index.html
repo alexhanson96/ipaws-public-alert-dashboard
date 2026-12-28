@@ -3,14 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>IPAWS Alert Monitor</title>
+<title>IPAWS Alert Monitoring Service</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
 <link rel="icon" type="image/png" sizes="512x512" href="/icons/icon-512.png">
 <meta name="theme-color" content="#19344d">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="IPAWS Alert Monitor">
+<meta name="apple-mobile-web-app-title" content="IPAWS Alert Monitoring Service">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
 :root { --navy:#19344d; --blue:#28618a; --background:#f3f6f9; --border:#dce3e9; --muted:#687887; }
@@ -391,12 +391,27 @@ body.dark-mode .push-intro { color:#b9c5cf; }
 body.dark-mode .push-status { background:#252f37; color:#e4e9ed; }
 @media(max-width:650px){ .push-controls { grid-template-columns:1fr; } .push-actions button { flex:1 1 100%; } }
 
+
+/* Restore the full, prominent all-caps service title. */
+.site-title-reset {
+  display:inline-block;
+  font-family:"Arial Black",Arial,sans-serif;
+  font-size:34px;
+  font-weight:900;
+  line-height:1.12;
+  letter-spacing:.55px;
+  text-transform:uppercase;
+  white-space:normal;
+}
+@media(max-width:650px) {
+  .site-title-reset { font-size:25px; letter-spacing:.35px; }
+}
 </style>
 </head>
 <body>
 <header><div class="header-inner header-layout">
   <div>
-    <h1><button type="button" id="siteTitleReset" class="site-title-reset" title="Reset filters and return to active alerts"><span class="title-holiday" aria-hidden="true">🎄</span><span class="title-word title-ipaws">IPAWS</span> <span class="title-word title-alert">Alert</span> <span class="title-word title-monitoring">Monitor</span><span class="title-holiday" aria-hidden="true">🎅</span></button></h1>
+    <h1><button type="button" id="siteTitleReset" class="site-title-reset" title="Reset filters and return to active alerts">IPAWS ALERT MONITORING SERVICE</button></h1>
     <p>Monitoring FEMA IPAWS and NWS for public alerts</p>
     <div class="header-tools"><span class="status">● DASHBOARD PREVIEW</span><div class="health-panel" id="healthPanel" aria-live="polite"><span class="health-overall" id="overallHealth">● CHECKING STATUS</span><span class="health-item"><i class="health-dot" id="femaHealthDot"></i>FEMA <span id="femaHealthText">Checking</span></span><span class="health-item"><i class="health-dot" id="nwsHealthDot"></i>NWS <span id="nwsHealthText">Checking</span></span><span class="health-item"><i class="health-dot" id="supabaseHealthDot"></i>Supabase <span id="supabaseHealthText">Checking</span></span><span class="health-item"><i class="health-dot" id="githubHealthDot"></i>GitHub <span id="githubHealthText">Checking</span></span></div></div>
   </div>
