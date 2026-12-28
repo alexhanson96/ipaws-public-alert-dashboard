@@ -203,7 +203,7 @@ async function processPushAlerts(env){
       const existing=await supabaseRequest(env,"push_deliveries?select=id&subscription_id=eq."+encodeURIComponent(record.id)+"&alert_key=eq."+encodeURIComponent(key)+"&limit=1");
       if(existing?.length)continue;
       const event=String(alert.event||alert.headline||"Emergency alert").slice(0,100);
-      const title=category==="NWS"?"New NWS Alert":category==="WEA"?"New FEMA Wireless Emergency Alert":"New FEMA Emergency Alert System Alert";
+      const title=category==="NWS"?"New NWS Alert":category==="WEA"?"New Wireless Emergency Alert":"New Emergency Alert System Alert";
       const context=[event,alertLocation(alert)].filter(Boolean).join(" — ").slice(0,140);
       const shortText=category==="WEA"?weaShortText(alert):"";
       const body=shortText?context+"\n"+shortText:context.slice(0,170);
