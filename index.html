@@ -20,7 +20,11 @@ header { background:var(--navy); color:white; padding:25px 20px; }
 #utcClock { color:#cbd9e5; font-size:12px; margin-top:4px; font-variant-numeric:tabular-nums; }
 .alert-age { margin-top:5px; font-size:12px; color:var(--muted); }
 .header-inner, main, footer { max-width:1200px; margin:auto; }
-header h1 { margin:0; font-size:27px; letter-spacing:.5px; }
+header h1 { margin:0; font-size:27px; letter-spacing:.2px; line-height:1.05; }
+.site-title-reset { display:inline-flex; flex-wrap:wrap; align-items:baseline; gap:0 .28em; font-family:"Arial Black",Arial,sans-serif; font-weight:900; letter-spacing:.1px; text-transform:none; }
+.site-title-reset .title-ipaws { font-size:1em; letter-spacing:.35px; }
+.site-title-reset .title-alert, .site-title-reset .title-monitoring { font-size:.78em; font-weight:800; letter-spacing:0; }
+.site-title-reset .title-service { display:none; }
 .site-title-reset { display:inline; margin:0; padding:0; border:0; border-radius:0; background:transparent; color:inherit; font:inherit; letter-spacing:inherit; text-align:left; }
 .site-title-reset:hover { color:#dceaf5; text-decoration:underline; text-underline-offset:5px; }
 .panel-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:15px; }
@@ -184,7 +188,7 @@ footer { padding:20px; color:var(--muted); font-size:12px; }
   .subscribe-state-row button { width:100%; }
   .subscription-county-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
   #map { height:300px; }
-  header h1 { font-size:22px; }
+  header h1 { font-size:22px; }\n  .site-title-reset { gap:0 .24em; }
   /* Keep the UTC clock and theme control left-aligned on phones. */
   #clockDisplay {
     width:100%;
@@ -386,7 +390,7 @@ body.dark-mode .push-status { background:#252f37; color:#e4e9ed; }
 <body>
 <header><div class="header-inner header-layout">
   <div>
-    <h1><button type="button" id="siteTitleReset" class="site-title-reset" title="Reset filters and return to active alerts"><span class="title-holiday" aria-hidden="true">🎄</span><span class="title-word title-ipaws">IPAWS</span> <span class="title-word title-alert">ALERT</span> <span class="title-word title-monitoring">MONITORING</span> <span class="title-word title-service">SERVICE</span><span class="title-holiday" aria-hidden="true">🎅</span></button></h1>
+    <h1><button type="button" id="siteTitleReset" class="site-title-reset" title="Reset filters and return to active alerts"><span class="title-holiday" aria-hidden="true">🎄</span><span class="title-word title-ipaws">IPAWS</span> <span class="title-word title-alert">Alert</span> <span class="title-word title-monitoring">Monitor</span><span class="title-holiday" aria-hidden="true">🎅</span></button></h1>
     <p>Monitoring FEMA IPAWS and NWS for public alerts</p>
     <div class="header-tools"><span class="status">● DASHBOARD PREVIEW</span><div class="health-panel" id="healthPanel" aria-live="polite"><span class="health-overall" id="overallHealth">● CHECKING STATUS</span><span class="health-item"><i class="health-dot" id="femaHealthDot"></i>FEMA <span id="femaHealthText">Checking</span></span><span class="health-item"><i class="health-dot" id="nwsHealthDot"></i>NWS <span id="nwsHealthText">Checking</span></span><span class="health-item"><i class="health-dot" id="supabaseHealthDot"></i>Supabase <span id="supabaseHealthText">Checking</span></span><span class="health-item"><i class="health-dot" id="githubHealthDot"></i>GitHub <span id="githubHealthText">Checking</span></span></div></div>
   </div>
@@ -696,10 +700,39 @@ async function openAlertFromPushLink(){
   const id=new URLSearchParams(location.search).get("alert");
   if(!id)return;
   const alert=alerts.find(item=>String(item.id)===id||String(item.cap_identifier||"")===id);
-  if(alert){
-    const card=document.querySelector('[data-alert-key="'+CSS.escape(alertKey(alert))+'"]');
-    if(card){card.scrollIntoView({behavior:"smooth",block:"center"});const button=card.querySelector(".details-button");if(button&&button.textContent==="Show details")button.click();}
+  if(!alert){
+    mapNote.textContent="The alert from this notification could not be found in the currently loaded records. It may have expired or been removed from the recent feed.";
+    return;
   }
+
+  // Remove filters that could otherwise hide the alert opened from a notification.
+  stateFilter.value="";
+  countyFilter.value="";
+  typeFilter.value="";
+  eventFilter.value="";
+  document.getElementById("nwsSearch").value="";
+  femaSelectedStates.clear();
+  femaSelectedEvents.clear();
+  nwsSelectedStates.clear();
+  nwsSelectedEvents.clear();
+  hideFemaTests.checked=false;
+  hideRoutineNws.checked=false;
+  archiveControls.fema.from.value="";
+  archiveControls.fema.to.value="";
+  archiveControls.nws.from.value="";
+  archiveControls.nws.to.value="";
+
+  const section=alert.type==="NWS"?"nws":"fema";
+  sectionViews[section]=alert.active?"active":"archive";
+  sectionPages[section]=1;
+  const activeTab=document.getElementById(section+"ActiveTab");
+  const archiveTab=document.getElementById(section+"ArchiveTab");
+  activeTab.classList.toggle("selected",!!alert.active);
+  archiveTab.classList.toggle("selected",!alert.active);
+  archiveControls[section].wrap.hidden=!!alert.active;
+
+  render();
+  revealAlertInList(alert);
   history.replaceState({},document.title,location.pathname+location.hash);
 }
 
