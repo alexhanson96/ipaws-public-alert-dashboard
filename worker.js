@@ -70,7 +70,7 @@ function alertCategory(row){
   const issuingMetadata=[row.sender||"",cap].join(" ");
   // A NWS-issued alert can be distributed through FEMA WEA; do not treat it
   // as a FEMA-originated IPAWS alert for this initial push test.
-  if(/\\bNWS\\b|NATIONAL WEATHER SERVICE|NOAA\\.GOV|W-NWS/i.test(issuingMetadata)||source.includes("NWS")||type==="NWS")return "";
+  if(/\bNWS\b|NATIONAL WEATHER SERVICE|NOAA\.GOV|W-NWS/i.test(issuingMetadata)||source.includes("NWS")||type==="NWS")return "";
   if(source.includes("PUBLICWEA")||source.includes("WEA")||type==="WEA")return "WEA";
   if(source.includes("EAS")||type==="EAS"||type==="CEM"||type==="RWT")return "EAS";
   return "";
