@@ -491,33 +491,7 @@ body.dark-mode .push-status { background:#252f37; color:#e4e9ed; }
     </div>
   </section>
 
-  <section class="push-panel" id="pushPanel" aria-labelledby="pushHeading">
-    <h2 id="pushHeading">Mobile Push Alerts <span class="tag">PRIVATE TEST</span></h2>
-    <p class="push-intro">Test native notifications from IPAWS Alerts on your phone or computer. During this private test, notifications go only to devices you explicitly subscribe. On iPhone, first add this site to your Home Screen and open it from that icon.</p>
-    <div class="push-controls">
-      <div class="push-field">
-        <label for="pushStateSelect">NOTIFY ME ABOUT THESE STATES</label>
-        <select id="pushStateSelect" multiple size="6" aria-describedby="pushStateHelp"></select>
-        <p class="meta" id="pushStateHelp">Choose one or more states. Hold Ctrl (Windows) or Command (Mac) to select multiple.</p>
-      </div>
-      <div class="push-field">
-        <label>ALERT CATEGORIES</label>
-        <div class="push-checks">
-          <label><input type="checkbox" id="pushFemaWea" checked> FEMA WEA</label>
-          <label><input type="checkbox" id="pushFemaEas" checked> FEMA EAS</label>
-        </div>
-        <div style="height:14px"></div>
-        <label class="push-checks"><input type="checkbox" id="pushIncludeTests"> Include test alerts</label>
-        <p class="meta">This first test covers FEMA IPAWS WEA and EAS only. NWS-issued alerts are excluded. Test alerts are off by default; updates and cancellations are not included yet.</p>
-      </div>
-    </div>
-    <div class="push-actions">
-      <button type="button" id="enablePushButton" class="selected">Enable push alerts</button>
-      <button type="button" id="sendPushTestButton" disabled>Send test notification</button>
-      <button type="button" id="disablePushButton" disabled>Unsubscribe this device</button>
-    </div>
-    <p class="push-status" id="pushStatus" role="status" aria-live="polite">Checking push notification support…</p>
-  </section>
+
 
   <section class="subscribe" aria-labelledby="subscribeHeading">
     <div class="collapse-heading"><button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="subscribeContent">− Collapse</button><h2 id="subscribeHeading">Get Email Alerts</h2></div>
@@ -563,9 +537,42 @@ body.dark-mode .push-status { background:#252f37; color:#e4e9ed; }
       <button type="submit" class="subscription-submit" disabled>Subscriptions coming soon</button>
     </form>
 
+
+    </div>
+  </section>
+  <p class="subscribe-notice" role="note"><strong>In development — not available for public use yet.</strong> Email subscriptions are still being built and are not accepting registrations at this time.</p>
+
+  <section class="push-panel" id="pushPanel" aria-labelledby="pushHeading">
+    <h2 id="pushHeading">Mobile Push Alerts <span class="tag">TESTING</span></h2>
+    <p class="push-intro">Test native notifications from IPAWS Alerts on your phone or computer. During testing, notifications go only to devices you explicitly subscribe. On iPhone, first add this site to your Home Screen and open it from that icon.</p>
+    <div class="push-controls">
+      <div class="push-field">
+        <label for="pushStateSelect">NOTIFY ME ABOUT THESE STATES</label>
+        <select id="pushStateSelect" multiple size="6" aria-describedby="pushStateHelp"></select>
+        <p class="meta" id="pushStateHelp">Choose one or more states. Hold Ctrl (Windows) or Command (Mac) to select multiple.</p>
+      </div>
+      <div class="push-field">
+        <label>ALERT CATEGORIES</label>
+        <div class="push-checks">
+          <label><input type="checkbox" id="pushFemaWea" checked> FEMA WEA</label>
+          <label><input type="checkbox" id="pushFemaEas" checked> FEMA EAS</label>
+        </div>
+        <div style="height:14px"></div>
+        <label class="push-checks"><input type="checkbox" id="pushIncludeTests"> Include test alerts</label>
+        <p class="meta">This first test covers FEMA IPAWS WEA and EAS only. NWS-issued alerts are excluded. Test alerts are off by default; updates and cancellations are not included yet.</p>
+      </div>
+    </div>
+    <div class="push-actions">
+      <button type="button" id="enablePushButton" class="selected">Enable push alerts</button>
+      <button type="button" id="sendPushTestButton" disabled>Send test notification</button>
+      <button type="button" id="disablePushButton" disabled>Unsubscribe this device</button>
+    </div>
+    <p class="push-status" id="pushStatus" role="status" aria-live="polite">Checking push notification support…</p>
+  </section>
+
     <div class="home-screen-guide" aria-labelledby="homeScreenHeading">
       <h3 id="homeScreenHeading">Add IPAWS Alerts to Your Home Screen</h3>
-      <p class="home-screen-guide-intro">Add a shortcut to your phone for quick access to the dashboard. Push notifications are now available for private testing. On iPhone, web push works after you add this site to your Home Screen and open the installed app.</p>
+      <p class="home-screen-guide-intro">Add a shortcut to your phone for quick access to the dashboard. Push notifications are now available for testing. On iPhone, web push works after you add this site to your Home Screen and open the installed app.</p>
       <div class="home-screen-platforms">
         <div class="home-screen-platform">
           <h4>iPhone</h4>
@@ -587,9 +594,6 @@ body.dark-mode .push-status { background:#252f37; color:#e4e9ed; }
         </div>
       </div>
     </div>
-    </div>
-  </section>
-  <p class="subscribe-notice" role="note"><strong>In development — not available for public use yet.</strong> Email subscriptions are still being built and are not accepting registrations at this time.</p>
 </main>
 <footer>Independent public-information project. Not affiliated with FEMA or any government agency. Always follow official emergency instructions.</footer>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
