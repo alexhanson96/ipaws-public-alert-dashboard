@@ -206,7 +206,7 @@ async function processPushAlerts(env){
       const title=category==="NWS"?"New NWS Alert":category==="WEA"?"New FEMA Wireless Emergency Alert":"New FEMA Emergency Alert System Alert";
       const context=[event,alertLocation(alert)].filter(Boolean).join(" — ").slice(0,140);
       const shortText=category==="WEA"?weaShortText(alert):"";
-      const body=shortText?context+"\\n"+shortText:context.slice(0,170);
+      const body=shortText?context+"\n"+shortText:context.slice(0,170);
       try{
         const delivered=await sendToSubscription(env,record,{title,body,url:"https://ipawsalerts.app/?alert="+encodeURIComponent(alert.id),tag:"ipaws-alert-"+String(alert.id)});
         if(!delivered){
