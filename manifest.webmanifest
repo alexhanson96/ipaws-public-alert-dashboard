@@ -1,0 +1,10 @@
+{
+  "name": "IPAWS Alert Monitoring Service",
+  "short_name": "IPAWS Alerts",
+  "description": "Public FEMA IPAWS and National Weather Service alert monitoring.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f3f6f9",
+  "theme_color": "#19344d"
+}
