@@ -4,6 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>IPAWS Alert Monitoring Service</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#19344d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="IPAWS Alerts">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
 :root { --navy:#19344d; --blue:#28618a; --background:#f3f6f9; --border:#dce3e9; --muted:#687887; }
@@ -356,6 +360,27 @@ body.dark-mode .santa-tracker-credit a { color:#91c9f2; }
   .santa-tracker-frame iframe { height:515px; }
 }
 
+
+/* Mobile push notification testing panel */
+.push-panel { margin-bottom:20px; padding:18px; border:1px solid var(--border); border-radius:9px; background:#fff; }
+.push-panel h2 { margin:0 0 8px; }
+.push-intro { margin:0 0 14px; color:var(--muted); font-size:13px; line-height:1.5; }
+.push-controls { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.push-field { min-width:0; }
+.push-field label { margin-bottom:7px; }
+#pushStateSelect { min-height:132px; }
+.push-checks { display:flex; flex-wrap:wrap; gap:9px 16px; }
+.push-checks label { display:flex; align-items:center; gap:7px; margin:0; font-size:13px; font-weight:normal; }
+.push-checks input { width:auto; margin:0; }
+.push-actions { display:flex; flex-wrap:wrap; gap:9px; margin-top:14px; }
+.push-actions button { min-width:140px; }
+.push-status { margin:12px 0 0; padding:10px 12px; border-radius:6px; background:#edf3f7; color:#334b5d; font-size:13px; line-height:1.45; }
+.push-status:empty { display:none; }
+body.dark-mode .push-panel { background:#1b2025; border-color:#394149; }
+body.dark-mode .push-intro { color:#b9c5cf; }
+body.dark-mode .push-status { background:#252f37; color:#e4e9ed; }
+@media(max-width:650px){ .push-controls { grid-template-columns:1fr; } .push-actions button { flex:1 1 100%; } }
+
 </style>
 </head>
 <body>
@@ -465,6 +490,36 @@ body.dark-mode .santa-tracker-credit a { color:#91c9f2; }
       </div>
     </div>
   </section>
+
+  <section class="push-panel" id="pushPanel" aria-labelledby="pushHeading">
+    <h2 id="pushHeading">Mobile Push Alerts <span class="tag">PRIVATE TEST</span></h2>
+    <p class="push-intro">Test native notifications from IPAWS Alerts on your phone or computer. During this private test, notifications go only to devices you explicitly subscribe. On iPhone, first add this site to your Home Screen and open it from that icon.</p>
+    <div class="push-controls">
+      <div class="push-field">
+        <label for="pushStateSelect">NOTIFY ME ABOUT THESE STATES</label>
+        <select id="pushStateSelect" multiple size="6" aria-describedby="pushStateHelp"></select>
+        <p class="meta" id="pushStateHelp">Choose one or more states. Hold Ctrl (Windows) or Command (Mac) to select multiple.</p>
+      </div>
+      <div class="push-field">
+        <label>ALERT CATEGORIES</label>
+        <div class="push-checks">
+          <label><input type="checkbox" id="pushFemaWea" checked> FEMA WEA</label>
+          <label><input type="checkbox" id="pushFemaEas" checked> FEMA EAS</label>
+          <label><input type="checkbox" id="pushNws" checked> NWS</label>
+        </div>
+        <div style="height:14px"></div>
+        <label class="push-checks"><input type="checkbox" id="pushIncludeTests"> Include test alerts</label>
+        <p class="meta">Test alerts are off by default. Updates and cancellations are not included in this first test phase.</p>
+      </div>
+    </div>
+    <div class="push-actions">
+      <button type="button" id="enablePushButton" class="selected">Enable push alerts</button>
+      <button type="button" id="sendPushTestButton" disabled>Send test notification</button>
+      <button type="button" id="disablePushButton" disabled>Unsubscribe this device</button>
+    </div>
+    <p class="push-status" id="pushStatus" role="status" aria-live="polite">Checking push notification support…</p>
+  </section>
+
   <section class="subscribe" aria-labelledby="subscribeHeading">
     <div class="collapse-heading"><button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="subscribeContent">− Collapse</button><h2 id="subscribeHeading">Get Email Alerts</h2></div>
     <div id="subscribeContent" class="collapsible-content">
@@ -511,7 +566,7 @@ body.dark-mode .santa-tracker-credit a { color:#91c9f2; }
 
     <div class="home-screen-guide" aria-labelledby="homeScreenHeading">
       <h3 id="homeScreenHeading">Add IPAWS Alerts to Your Home Screen</h3>
-      <p class="home-screen-guide-intro">Add a shortcut to your phone for quick access to the dashboard. Push notifications may be supported in a future update.</p>
+      <p class="home-screen-guide-intro">Add a shortcut to your phone for quick access to the dashboard. Push notifications are now available for private testing. On iPhone, web push works after you add this site to your Home Screen and open the installed app.</p>
       <div class="home-screen-platforms">
         <div class="home-screen-platform">
           <h4>iPhone</h4>
@@ -544,6 +599,108 @@ body.dark-mode .santa-tracker-credit a { color:#91c9f2; }
 const SUPABASE_URL = "https://fpaoeshrqmppbmgahgix.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_MaRcElxYWOIVPV3xSBXJWg_R8wWcB9G";
 const SUBSCRIPTION_WORKER_URL = "https://ipaws-email-subscriptions.alexhanson1996.workers.dev";
+
+/* Browser push notification setup and device controls. */
+let pushVapidPublicKey = "";
+let pushServiceWorkerReady = null;
+function pushBase64UrlToBytes(value){
+  const padding="=".repeat((4-value.length%4)%4);
+  const base64=(value+padding).replace(/-/g,"+").replace(/_/g,"/");
+  const raw=atob(base64);
+  return Uint8Array.from(raw,char=>char.charCodeAt(0));
+}
+function pushSetStatus(message){const node=document.getElementById("pushStatus");if(node)node.textContent=message;}
+function selectedPushPreferences(){
+  const states=[...document.getElementById("pushStateSelect").selectedOptions].map(option=>option.value);
+  const categories=[];
+  if(document.getElementById("pushFemaWea").checked)categories.push("WEA");
+  if(document.getElementById("pushFemaEas").checked)categories.push("EAS");
+  if(document.getElementById("pushNws").checked)categories.push("NWS");
+  return {states,categories,include_tests:document.getElementById("pushIncludeTests").checked};
+}
+async function pushApi(path,body){
+  const response=await fetch("/api/push/"+path,{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify(body)});
+  const result=await response.json().catch(()=>({error:"The push service returned an unreadable response."}));
+  if(!response.ok)throw new Error(result.error||("Push service returned HTTP "+response.status));
+  return result;
+}
+async function initializePushControls(){
+  const stateSelect=document.getElementById("pushStateSelect");
+  states.forEach(([code,name])=>{const option=document.createElement("option");option.value=code;option.textContent=name;if(code==="WI"||code==="MN")option.selected=true;stateSelect.appendChild(option);});
+  const enable=document.getElementById("enablePushButton");
+  const test=document.getElementById("sendPushTestButton");
+  const disable=document.getElementById("disablePushButton");
+  if(!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window)){
+    pushSetStatus("This browser does not support web push notifications. Try Safari on iPhone (from the installed Home Screen app), Chrome, or Edge.");
+    enable.disabled=true;return;
+  }
+  try{
+    pushServiceWorkerReady=navigator.serviceWorker.register("/sw.js").then(()=>navigator.serviceWorker.ready);
+    const configResponse=await fetch("/api/push/config",{cache:"no-store"});
+    const config=await configResponse.json();
+    if(!configResponse.ok||!config.publicKey)throw new Error(config.error||"Push server keys are not configured yet.");
+    pushVapidPublicKey=config.publicKey;
+    const registration=await pushServiceWorkerReady;
+    const existing=await registration.pushManager.getSubscription();
+    if(existing){pushSetStatus("This device already has browser notification permission. You can refresh its preferences or send a test notification.");test.disabled=false;disable.disabled=false;}
+    else if(Notification.permission==="denied"){pushSetStatus("Notifications are blocked for this site in your browser settings. Re-enable them there, then return here.");}
+    else {pushSetStatus("Ready. On iPhone, open this page from its Home Screen icon before enabling notifications.");}
+  }catch(error){
+    pushSetStatus("Push setup is not ready yet: "+error.message);
+    enable.disabled=true;
+  }
+  enable.addEventListener("click",async()=>{
+    enable.disabled=true;
+    try{
+      if(/iPhone|iPad|iPod/i.test(navigator.userAgent)&&!window.navigator.standalone&&!matchMedia("(display-mode: standalone)").matches){
+        pushSetStatus("On iPhone, use Safari's Share menu → Add to Home Screen, then open the new Home Screen icon and try again.");return;
+      }
+      const permission=Notification.permission==="granted"?"granted":await Notification.requestPermission();
+      if(permission!=="granted"){pushSetStatus(permission==="denied"?"Notifications were denied. Enable them in this site's iPhone notification settings.":"Notification permission was not granted.");return;}
+      const registration=await pushServiceWorkerReady;
+      let subscription=await registration.pushManager.getSubscription();
+      if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushBase64UrlToBytes(pushVapidPublicKey)});
+      const prefs=selectedPushPreferences();
+      if(!prefs.states.length){pushSetStatus("Choose at least one state before subscribing.");return;}
+      if(!prefs.categories.length){pushSetStatus("Choose at least one alert category before subscribing.");return;}
+      await pushApi("subscribe",{subscription:subscription.toJSON(),...prefs,user_agent:navigator.userAgent.slice(0,300)});
+      pushSetStatus("Push alerts are enabled on this device. Your selected states and alert categories have been saved.");
+      test.disabled=false;disable.disabled=false;
+    }catch(error){pushSetStatus("Could not enable push alerts: "+error.message);}
+    finally{enable.disabled=false;}
+  });
+  test.addEventListener("click",async()=>{
+    test.disabled=true;
+    try{
+      const registration=await pushServiceWorkerReady;
+      const subscription=await registration.pushManager.getSubscription();
+      if(!subscription)throw new Error("This device is not subscribed yet.");
+      await pushApi("test",{endpoint:subscription.endpoint});
+      pushSetStatus("Test notification sent. Check your iPhone notification center or computer notifications.");
+    }catch(error){pushSetStatus("Test notification failed: "+error.message);}
+    finally{test.disabled=false;}
+  });
+  disable.addEventListener("click",async()=>{
+    disable.disabled=true;
+    try{
+      const registration=await pushServiceWorkerReady;
+      const subscription=await registration.pushManager.getSubscription();
+      if(subscription){await pushApi("unsubscribe",{endpoint:subscription.endpoint});await subscription.unsubscribe();}
+      test.disabled=true;pushSetStatus("This device has been unsubscribed from push alerts.");
+    }catch(error){pushSetStatus("Could not unsubscribe this device: "+error.message);disable.disabled=false;}
+  });
+}
+async function openAlertFromPushLink(){
+  const id=new URLSearchParams(location.search).get("alert");
+  if(!id)return;
+  const alert=alerts.find(item=>String(item.id)===id||String(item.cap_identifier||"")===id);
+  if(alert){
+    const card=document.querySelector('[data-alert-key="'+CSS.escape(alertKey(alert))+'"]');
+    if(card){card.scrollIntoView({behavior:"smooth",block:"center"});const button=card.querySelector(".details-button");if(button&&button.textContent==="Show details")button.click();}
+  }
+  history.replaceState({},document.title,location.pathname+location.hash);
+}
+
 
 const states = [
 ["AL","Alabama"],["AK","Alaska"],["AZ","Arizona"],["AR","Arkansas"],["CA","California"],["CO","Colorado"],["CT","Connecticut"],["DE","Delaware"],
@@ -1669,7 +1826,7 @@ async function loadAlerts(){
     // Prefer the active-query copy if a record appears in both result sets.
     activeNwsAlerts.forEach(a=>merged.set(String(a.cap_identifier||a.id),a));
     Object.values(archiveCache).forEach(cache=>cache.forEach((a,key)=>merged.set(key,a)));
-    alerts=[...merged.values()];lastSuccessfulRefresh=new Date();updateCounts();render();statusBadge.textContent="● DATABASE CONNECTED";
+    alerts=[...merged.values()];lastSuccessfulRefresh=new Date();updateCounts();render();statusBadge.textContent="● DATABASE CONNECTED";await openAlertFromPushLink();
   }catch(error){setHealthItem("supabase",false);console.error("Supabase connection error:",error);statusBadge.textContent="DATABASE CONNECTION ERROR";femaAlertList.textContent="Unable to load alerts. Please check the database connection and try again.";nwsAlertList.textContent="Unable to load alerts. Please check the database connection and try again.";mapNote.textContent="The map could not load alert records from the database.";}
 }
 function resetPages(){sectionPages.fema=1;sectionPages.nws=1;}
@@ -1960,6 +2117,7 @@ renderSubscriptionStates();
     document.body.classList.add("christmas-theme");
   }
 }
+initializePushControls();
 updateClock();setInterval(updateClock,1000);
 updateAlertAges();setInterval(updateAlertAges,30000);
 loadAlerts();runHealthChecks();setInterval(()=>{loadAlerts();runHealthChecks();},120000);
