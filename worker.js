@@ -199,7 +199,14 @@ async function processPushAlerts(env){
         }
         await supabaseRequest(env,"push_deliveries",{method:"POST",headers:{"Prefer":"return=minimal"},
           body:JSON.stringify({subscription_id:record.id,alert_key:key})});
-      }catch(error){console.error("Could not deliver push alert",key,record.id,error);}
+      }catch(error){
+        console.error("Could not deliver push alert:",JSON.stringify({
+          alertKey:key,
+          subscriptionId:record.id,
+          message:error?.message||String(error),
+          stack:error?.stack||null
+        }));
+      }
     }
   }
 }
