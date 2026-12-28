@@ -505,11 +505,10 @@ body.dark-mode .push-status { background:#252f37; color:#e4e9ed; }
         <div class="push-checks">
           <label><input type="checkbox" id="pushFemaWea" checked> FEMA WEA</label>
           <label><input type="checkbox" id="pushFemaEas" checked> FEMA EAS</label>
-          <label><input type="checkbox" id="pushNws" checked> NWS</label>
         </div>
         <div style="height:14px"></div>
         <label class="push-checks"><input type="checkbox" id="pushIncludeTests"> Include test alerts</label>
-        <p class="meta">Test alerts are off by default. Updates and cancellations are not included in this first test phase.</p>
+        <p class="meta">This first test covers FEMA IPAWS WEA and EAS only. NWS-issued alerts are excluded. Test alerts are off by default; updates and cancellations are not included yet.</p>
       </div>
     </div>
     <div class="push-actions">
@@ -615,7 +614,7 @@ function selectedPushPreferences(){
   const categories=[];
   if(document.getElementById("pushFemaWea").checked)categories.push("WEA");
   if(document.getElementById("pushFemaEas").checked)categories.push("EAS");
-  if(document.getElementById("pushNws").checked)categories.push("NWS");
+  if(document.getElementById("pushNws").checked)
   return {states,categories,include_tests:document.getElementById("pushIncludeTests").checked};
 }
 async function pushApi(path,body){
