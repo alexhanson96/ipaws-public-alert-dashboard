@@ -111,6 +111,18 @@ async function handlePushApi(request,env){
     "Access-Control-Allow-Origin":"https://ipawsalerts.app","Access-Control-Allow-Methods":"GET, POST, OPTIONS",
     "Access-Control-Allow-Headers":"Content-Type","Access-Control-Max-Age":"86400","Vary":"Origin"
   }});
+  if(url.pathname==="/api/push/diagnostics"&&request.method==="GET"){
+    const present=value=>typeof value==="string"&&value.trim().length>0;
+    return pushResponse({
+      diagnostics:"push-config-v1",
+      bindings:{
+        VAPID_PUBLIC_KEY:{present:present(env.VAPID_PUBLIC_KEY),length:present(env.VAPID_PUBLIC_KEY)?env.VAPID_PUBLIC_KEY.length:0},
+        VAPID_PRIVATE_KEY:{present:present(env.VAPID_PRIVATE_KEY)},
+        VAPID_SUBJECT:{present:present(env.VAPID_SUBJECT)},
+        SUPABASE_SERVICE_ROLE_KEY:{present:present(env.SUPABASE_SERVICE_ROLE_KEY)}
+      }
+    });
+  }
   if(url.pathname==="/api/push/config"&&request.method==="GET"){
     return env.VAPID_PUBLIC_KEY?pushResponse({publicKey:env.VAPID_PUBLIC_KEY}):pushResponse({error:"Push keys have not been configured."},503);
   }
