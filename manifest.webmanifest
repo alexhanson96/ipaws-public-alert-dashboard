@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "IPAWS Alert Monitor",
-  "short_name": "IPAWS Alert Monitor",
+  "name": "IPAWS Alert Monitoring Service",
+  "short_name": "IPAWS Alert Monitoring Service",
   "description": "Monitoring FEMA IPAWS and National Weather Service public alerts.",
   "start_url": "/",
   "scope": "/",
