@@ -415,6 +415,8 @@ body.dark-mode .push-status { background:#252f37; color:#e4e9ed; }
 #pushAlertModal .push-alert-dialog{width:100%;height:min(90vh,900px);max-width:820px;background:var(--background);display:flex;flex-direction:column;overflow:hidden;border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,.35);}
 #pushAlertModalMap{width:100%;height:230px;min-height:180px;border-radius:10px;margin:4px 0 16px;background:#e7edf2;}
 #pushAlertModalMap[hidden]{display:none !important;}
+#pushAlertModalMapToggle{margin:0 0 12px;min-height:42px;}
+#pushAlertModalMapToggle[hidden]{display:none !important;}
 @media(max-width:767px){#pushAlertModal{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);}#pushAlertModal .push-alert-dialog{width:100%;height:100%;max-width:none;border-radius:0;}}
 #pushAlertModal .push-alert-header{flex:0 0 auto;background:var(--navy);color:white;padding:18px 18px 14px;}
 #pushAlertModal .push-alert-kicker{font-size:11px;font-weight:bold;letter-spacing:.8px;text-transform:uppercase;color:#cbd9e5;margin:0 0 7px;}
@@ -653,7 +655,7 @@ body.dark-mode #pushAlertModal .push-alert-footer{background:#202d38;border-colo
       <h2 id="pushAlertModalTitle">Loading alert…</h2>
       <p class="push-alert-location" id="pushAlertModalLocation"></p>
     </div>
-    <div class="push-alert-scroll" id="pushAlertModalContent" aria-live="polite"><div id="pushAlertModalMap" hidden aria-label="Alert location map"></div></div>
+    <div class="push-alert-scroll" id="pushAlertModalContent" aria-live="polite"></div>
     <div class="push-alert-footer"><button type="button" class="push-alert-dismiss" id="pushAlertModalDismiss">Dismiss</button></div>
   </div>
 </div>
@@ -761,46 +763,50 @@ function isMobilePushDisplay(){
 function closePushAlertModal(){
   const modal=document.getElementById("pushAlertModal");
   if(modal)modal.hidden=true;
+  destroyPushAlertMiniMap();
   document.body.classList.remove("push-alert-modal-open");
   const url=new URL(location.href);
   url.searchParams.delete("alert");
   history.replaceState({},document.title,url.pathname+url.search+url.hash);
 }
 let pushAlertMiniMap=null;
-let pushAlertMiniLayer=null;
-function renderPushAlertMiniMap(alert){
-  const node=document.getElementById("pushAlertModalMap");
-  if(!node)return;
+function destroyPushAlertMiniMap(){
+  if(pushAlertMiniMap){pushAlertMiniMap.remove();pushAlertMiniMap=null;}
+}
+function popupMapLocation(alert){
   const geometry=getAlertGeometry(alert);
-  const hasShape=geometry.polygons.length||geometry.circles.length;
   const coordinate=alert.geocode?.coordinate_location||{};
+  const numeric=value=>value!==null&&value!==undefined&&String(value).trim()!==""&&Number.isFinite(Number(value));
   const lat=Number(coordinate.latitude),lng=Number(coordinate.longitude);
-  const hasPoint=Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180;
-  if(!hasShape&&!hasPoint){node.hidden=true;return;}
+  const point=numeric(coordinate.latitude)&&numeric(coordinate.longitude)&&Math.abs(lat)<=90&&Math.abs(lng)<=180?[lat,lng]:null;
+  return {geometry,point,hasShape:!!(geometry.polygons.length||geometry.circles.length)};
+}
+function renderPushAlertMiniMap(alert,location){
+  const node=document.getElementById("pushAlertModalMap");
+  if(!node||(!location.hasShape&&!location.point))return;
+  if(typeof L==="undefined"){node.hidden=true;return;}
+  destroyPushAlertMiniMap();
   node.hidden=false;
-  if(!pushAlertMiniMap){
-    pushAlertMiniMap=L.map(node,{scrollWheelZoom:false,zoomControl:true});
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(pushAlertMiniMap);
-    pushAlertMiniLayer=L.layerGroup().addTo(pushAlertMiniMap);
-  }
-  pushAlertMiniLayer.clearLayers();
+  const miniMap=L.map(node,{scrollWheelZoom:false,zoomControl:true});
+  pushAlertMiniMap=miniMap;
+  const layerGroup=L.layerGroup().addTo(miniMap);
   let bounds=null;
-  geometry.polygons.forEach(points=>{
-    const layer=L.polygon(points,{color:"#c62828",weight:3,fillColor:"#ef5350",fillOpacity:.18}).addTo(pushAlertMiniLayer);
-    bounds=bounds?bounds.extend(layer.getBounds()):layer.getBounds();
-  });
-  geometry.circles.forEach(circle=>{
-    const layer=L.circle(circle.center,{radius:circle.radiusMeters,color:"#c62828",weight:3,fillColor:"#ef5350",fillOpacity:.16}).addTo(pushAlertMiniLayer);
-    bounds=bounds?bounds.extend(layer.getBounds()):layer.getBounds();
-  });
-  if(hasPoint){
-    const marker=L.marker([lat,lng]).addTo(pushAlertMiniLayer);
-    bounds=bounds?bounds.extend(marker.getLatLng()):L.latLngBounds([lat,lng],[lat,lng]);
+  const addBounds=layer=>{const next=layer.getBounds();bounds=bounds?bounds.extend(next):next;};
+  location.geometry.polygons.forEach(points=>addBounds(L.polygon(points,{color:"#c62828",weight:3,fillColor:"#ef5350",fillOpacity:.18}).addTo(layerGroup)));
+  location.geometry.circles.forEach(circle=>addBounds(L.circle(circle.center,{radius:circle.radiusMeters,color:"#c62828",weight:3,fillColor:"#ef5350",fillOpacity:.16}).addTo(layerGroup)));
+  // Prefer the issuer's actual shapes; use a location point only when no shape exists.
+  if(!location.hasShape&&location.point){
+    L.marker(location.point).bindPopup("Approximate alert location").addTo(layerGroup);
   }
   requestAnimationFrame(()=>{
-    pushAlertMiniMap.invalidateSize();
-    if(bounds&&bounds.isValid())pushAlertMiniMap.fitBounds(bounds.pad(.16),{maxZoom:11});
-    else if(hasPoint)pushAlertMiniMap.setView([lat,lng],10);
+    // The popup may have been dismissed or replaced before the next frame.
+    if(pushAlertMiniMap!==miniMap||node.hidden||!node.isConnected)return;
+    miniMap.invalidateSize();
+    if(bounds&&bounds.isValid())miniMap.fitBounds(bounds.pad(.16),{maxZoom:11,animate:false});
+    else if(location.point)miniMap.setView(location.point,10,{animate:false});
+    else return;
+    // Request only tiles for the visible view, after the final map bounds are known.
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(miniMap);
   });
 }
 function showPushAlertModal(alert){
@@ -811,9 +817,31 @@ function showPushAlertModal(alert){
   if(!modal||!title||!locationNode||!content)return;
   title.textContent=((alert.type==="WEA"||alert.type==="EAS")&&alert.eventCode?alert.eventCode+": ":"")+String(alert.event||alert.headline||"Emergency Alert");
   locationNode.textContent=alert.place||"Location unavailable";
+  destroyPushAlertMiniMap();
   content.replaceChildren();
-  const mapNode=document.getElementById("pushAlertModalMap");
-  if(mapNode){mapNode.hidden=true;content.appendChild(mapNode);}
+  const mapLocation=popupMapLocation(alert);
+  const hasMap=mapLocation.hasShape||!!mapLocation.point;
+  const automaticMap=alert.type==="WEA"||alert.type==="EAS";
+  if(hasMap){
+    const mapNode=document.createElement("div");
+    mapNode.id="pushAlertModalMap";
+    mapNode.hidden=true;
+    mapNode.setAttribute("aria-label","Alert location map");
+    if(!automaticMap){
+      const mapButton=document.createElement("button");
+      mapButton.type="button";
+      mapButton.id="pushAlertModalMapToggle";
+      mapButton.textContent="View alert map";
+      mapButton.setAttribute("aria-controls",mapNode.id);
+      mapButton.addEventListener("click",()=>{
+        if(!mapNode.isConnected||modal.hidden)return;
+        renderPushAlertMiniMap(alert,mapLocation);
+        if(!mapNode.hidden)mapButton.hidden=true;
+      });
+      content.appendChild(mapButton);
+    }
+    content.appendChild(mapNode);
+  }
   const addLine=(text,className="push-alert-meta")=>{
     if(text===null||text===undefined||String(text).trim()==="")return;
     const node=document.createElement("p");
@@ -838,7 +866,7 @@ function showPushAlertModal(alert){
   if(!content.childElementCount)addLine("No additional alert details are available.");
   modal.hidden=false;
   document.body.classList.add("push-alert-modal-open");
-  renderPushAlertMiniMap(alert);
+  if(hasMap&&automaticMap)renderPushAlertMiniMap(alert,mapLocation);
   document.getElementById("pushAlertModalDismiss").focus({preventScroll:true});
 }
 document.getElementById("pushAlertModalDismiss").addEventListener("click",closePushAlertModal);
@@ -1042,7 +1070,7 @@ function updateAlertAges(){
 
 states.forEach(([code,name]) => { const option=document.createElement("option"); option.value=code; option.textContent=name; stateFilter.appendChild(option); });
 const map = L.map("map").setView([39.5,-98.35],4);
-L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
 const shapeLayer = L.layerGroup().addTo(map);
 const markerLayer = L.layerGroup().addTo(map);
 const boundaryLayer = L.layerGroup().addTo(map);
