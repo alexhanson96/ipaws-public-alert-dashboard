@@ -810,8 +810,12 @@ async function fetchAlertForPushLink(id){
   const rows=await response.json();
   return rows.length?prepareAlert(rows[0]):null;
 }
+let pushAlertOpening=false;
 async function openAlertFromPushLink(){
+  if(pushAlertOpening)return;
   const id=new URLSearchParams(location.search).get("alert");
+  if(!id)return;
+  pushAlertOpening=true;
   if(!id)return;
   let alert=alerts.find(item=>String(item.id)===id||String(item.cap_identifier||"")===id);
   if(!alert){
@@ -2322,6 +2326,8 @@ renderSubscriptionStates();
 initializePushControls();
 updateClock();setInterval(updateClock,1000);
 updateAlertAges();setInterval(updateAlertAges,30000);
+// Start a notification-specific database lookup immediately, in parallel with the full dashboard load.
+if(new URLSearchParams(location.search).has("alert"))openAlertFromPushLink();
 loadAlerts();runHealthChecks();setInterval(()=>{loadAlerts();runHealthChecks();},120000);
 </script>
 </body>
