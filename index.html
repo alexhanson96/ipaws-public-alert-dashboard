@@ -1875,7 +1875,7 @@ function renderSection(section){
   if(!listResults.length)addTextElement(targetList,"p",alerts.length?"No alerts match these filters.":"No alerts have been received from the database yet.","empty");
   listResults.forEach(a=>{
     const card=document.createElement("div");card.className="alert "+a.type+(a.active?"":" expired");card.dataset.alertKey=alertKey(a);
-    const title=addTextElement(card,"h3","","alert-heading");const titleButton=document.createElement("button");titleButton.type="button";titleButton.className="alert-title-button";titleButton.textContent=((a.type==="WEA"||a.type==="EAS")&&a.eventCode?a.eventCode+": ":"")+a.event;titleButton.addEventListener("click",()=>showPushAlertModal(a));title.appendChild(titleButton);
+    const title=addTextElement(card,"h3","","alert-heading");const titleButton=document.createElement("button");titleButton.type="button";titleButton.className="alert-title-button";titleButton.textContent=((a.type==="WEA"||a.type==="EAS")&&a.eventCode?a.eventCode+": ":"")+a.event;title.appendChild(titleButton);
     addTextElement(card,"div",a.place||"Location unavailable","alert-location");
     if(a.eventName)addTextElement(card,"div","Event: "+cleanEventLabel(a.eventName),"meta alert-origin");
     if(a.sender)addTextElement(card,"div","Sender: "+a.sender,"meta alert-origin");
@@ -1919,7 +1919,7 @@ function renderSection(section){
     if(isFemaMessage&&a.cmamLongText)addTextElement(details,"p","Additional WEA message:\n"+a.cmamLongText);
     if(a.description)addTextElement(details,"p",a.description);
     if(a.instruction)addTextElement(details,"p","Instructions: "+a.instruction);
-    const button=document.createElement("button");button.type="button";button.className="details-button";button.textContent="View alert details";button.addEventListener("click",()=>showPushAlertModal(a));
+    const button=document.createElement("button");button.type="button";button.className="details-button";button.textContent="View alert details";
     card.appendChild(button);card.appendChild(details);card.addEventListener("click",()=>showPushAlertModal(a));targetList.appendChild(card);
   });
   renderPagination(section,displayedTotal);
