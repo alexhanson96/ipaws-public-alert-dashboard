@@ -227,11 +227,30 @@ async function processPushAlerts(env){
   }
 }
 
+async function purgeExpiredNwsAlerts(env){
+  if(!env.SUPABASE_SERVICE_ROLE_KEY)return;
+  // Retain NWS rows for 24 hours after expiration, then permanently purge them.
+  const cutoff=new Date(Date.now()-24*60*60*1000).toISOString();
+  const filters=new URLSearchParams({
+    or:"(and(source.eq.NWS,expires_at.lt."+cutoff+"),and(alert_type.eq.NWS,expires_at.lt."+cutoff+"))"
+  });
+  await supabaseRequest(env,"alerts?"+filters.toString(),{
+    method:"DELETE",
+    headers:{"Prefer":"return=minimal"}
+  });
+}
+
 export default {
   async scheduled(controller,env,ctx){
     ctx.waitUntil(processPushAlerts(env).catch(error=>{
       console.error("Scheduled push delivery failed:",JSON.stringify({message:error?.message||String(error),stack:error?.stack||null}));
     }));
+    // The Worker runs every minute for push delivery; run retention cleanup hourly.
+    if(new Date(controller.scheduledTime).getUTCMinutes()===0){
+      ctx.waitUntil(purgeExpiredNwsAlerts(env).catch(error=>{
+        console.error("Expired NWS alert cleanup failed:",JSON.stringify({message:error?.message||String(error),stack:error?.stack||null}));
+      }));
+    }
   },
   async fetch(request,env){
     const url=new URL(request.url);
