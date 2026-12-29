@@ -11,9 +11,14 @@ self.addEventListener("push",event=>{
 self.addEventListener("notificationclick",event=>{
   event.notification.close();
   const target=new URL(event.notification.data?.url||"/",self.location.origin);
-  event.waitUntil(self.clients.matchAll({type:"window",includeUncontrolled:true}).then(clients=>{
+  event.waitUntil(self.clients.matchAll({type:"window",includeUncontrolled:true}).then(async clients=>{
     const existing=clients.find(client=>new URL(client.url).origin===target.origin);
-    return existing?existing.navigate(target.href).then(client=>client?.focus()):self.clients.openWindow(target.href);
+    if(!existing)return self.clients.openWindow(target.href);
+    const navigated=await existing.navigate(target.href);
+    const destination=navigated||existing;
+    destination.postMessage({type:"OPEN_PUSH_ALERT",url:target.href});
+    await destination.focus();
+    return destination;
   }));
 });
 self.addEventListener("install",event=>self.skipWaiting());
