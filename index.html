@@ -414,7 +414,7 @@ body.dark-mode .push-status { background:#252f37; color:#e4e9ed; }
 <header><div class="header-inner header-layout">
   <div>
     <h1><button type="button" id="siteTitleReset" class="site-title-reset" title="Reset filters and return to active alerts">IPAWS ALERT MONITORING SERVICE</button></h1>
-    <p>Monitoring FEMA IPAWS and NWS for public alerts</p>
+    <p>Monitoring IPAWS WEA/EAS and NWS for public alerts</p>
     <div class="header-tools"><span class="status">● DASHBOARD PREVIEW</span><div class="health-panel" id="healthPanel" aria-live="polite"><span class="health-overall" id="overallHealth">● CHECKING STATUS</span><span class="health-item"><i class="health-dot" id="femaHealthDot"></i>FEMA <span id="femaHealthText">Checking</span></span><span class="health-item"><i class="health-dot" id="nwsHealthDot"></i>NWS <span id="nwsHealthText">Checking</span></span><span class="health-item"><i class="health-dot" id="supabaseHealthDot"></i>Supabase <span id="supabaseHealthText">Checking</span></span><span class="health-item"><i class="health-dot" id="githubHealthDot"></i>GitHub <span id="githubHealthText">Checking</span></span></div></div>
   </div>
   <div id="clockDisplay" aria-label="Current local time and UTC">
@@ -448,7 +448,7 @@ body.dark-mode .push-status { background:#252f37; color:#e4e9ed; }
     </div>
   </section>
   <section class="panel">
-    <div class="collapse-heading activity-heading"><button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="femaActivityContent">− Collapse</button><h2>Alert Activity - FEMA IPAWS</h2><div class="activity-heading-tools"><button type="button" id="femaResetFilters">Reset filters</button><button type="button" id="femaRefreshPage">Refresh page</button></div></div>
+    <div class="collapse-heading activity-heading"><button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="femaActivityContent">− Collapse</button><h2>Alert Activity - IPAWS WEA/EAS</h2><div class="activity-heading-tools"><button type="button" id="femaResetFilters">Reset filters</button><button type="button" id="femaRefreshPage">Refresh page</button></div></div>
     <div id="femaActivityContent" class="collapsible-content">
     <div class="activity-tabs fema-activity-tabs">
       <button type="button" id="femaActiveTab" class="selected">Active Alerts (<span id="femaActiveTabCount">0</span>)</button>
@@ -554,8 +554,8 @@ body.dark-mode .push-status { background:#252f37; color:#e4e9ed; }
 
       <div class="subscription-preferences">
         <div class="subscribe-group-label">ALERT PREFERENCES</div>
-        <label class="subscription-check"><input type="checkbox" checked> FEMA IPAWS Wireless Emergency Alerts (WEA)</label>
-        <label class="subscription-check"><input type="checkbox" checked> FEMA IPAWS Emergency Alert System (EAS)</label>
+        <label class="subscription-check"><input type="checkbox" checked> IPAWS Wireless Emergency Alerts (WEA)</label>
+        <label class="subscription-check"><input type="checkbox" checked> IPAWS Emergency Alert System (EAS)</label>
         <label class="subscription-check"><input type="checkbox"> Include test alerts (such as RWT, RMT, and DMO)</label>
         <label class="subscription-check"><input type="checkbox" checked> Include meaningful alert updates</label>
         <label class="subscription-check"><input type="checkbox" checked> Include alert cancellations</label>
@@ -582,12 +582,12 @@ body.dark-mode .push-status { background:#252f37; color:#e4e9ed; }
       <div class="push-field">
         <label>ALERT CATEGORIES</label>
         <div class="push-checks">
-          <label><input type="checkbox" id="pushFemaWea" checked> FEMA WEA</label>
-          <label><input type="checkbox" id="pushFemaEas" checked> FEMA EAS</label>
+          <label><input type="checkbox" id="pushFemaWea" checked> IPAWS WEA</label>
+          <label><input type="checkbox" id="pushFemaEas" checked> IPAWS EAS</label>
         </div>
         <div style="height:14px"></div>
         <label class="push-checks"><input type="checkbox" id="pushIncludeTests"> Include test alerts</label>
-        <p class="meta">This first test covers FEMA IPAWS WEA and EAS only. NWS-issued alerts are excluded. Test alerts are off by default; updates and cancellations are not included yet.</p>
+        <p class="meta">This first test covers IPAWS WEA and EAS only. NWS-issued alerts are excluded. Test alerts are off by default; updates and cancellations are not included yet.</p>
       </div>
     </div>
     <div class="push-actions">
@@ -1537,7 +1537,7 @@ async function drawFallbackBoundary(alert,color){
 function renderMapLegend(results){
   mapLegend.innerHTML="";
   const present=new Set(["WEA","EAS","NWS",...(results||[]).map(alert=>alert.type||"OTHER")]);
-  const labels={WEA:"FEMA IPAWS WEA",EAS:"FEMA IPAWS EAS",NWS:"NWS",OTHER:"Other"};
+  const labels={WEA:"IPAWS WEA",EAS:"IPAWS EAS",NWS:"NWS",OTHER:"Other"};
   ["WEA","EAS","NWS","OTHER"].filter(type=>present.has(type)).forEach(type=>{
     const item=document.createElement("label");
     item.className="legend-item map-legend-toggle";
