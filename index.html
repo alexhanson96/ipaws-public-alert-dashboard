@@ -417,6 +417,8 @@ body.dark-mode .push-status { background:#252f37; color:#e4e9ed; }
 #pushAlertModalMap[hidden]{display:none !important;}
 #pushAlertModalMapToggle{margin:0 0 12px;min-height:42px;}
 #pushAlertModalMapToggle[hidden]{display:none !important;}
+#pushAlertModalMapStatus{margin:0 0 12px;color:var(--muted);font-size:12px;line-height:1.4;}
+#pushAlertModalMapStatus[hidden]{display:none !important;}
 @media(max-width:767px){#pushAlertModal{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);}#pushAlertModal .push-alert-dialog{width:100%;height:100%;max-width:none;border-radius:0;}}
 #pushAlertModal .push-alert-header{flex:0 0 auto;background:var(--navy);color:white;padding:18px 18px 14px;}
 #pushAlertModal .push-alert-kicker{font-size:11px;font-weight:bold;letter-spacing:.8px;text-transform:uppercase;color:#cbd9e5;margin:0 0 7px;}
@@ -773,8 +775,44 @@ function closePushAlertModal(){
   history.replaceState({},document.title,url.pathname+url.search+url.hash);
 }
 let pushAlertMiniMap=null;
+let pushAlertMiniMapResize=null,pushAlertMapTimer=null,pushAlertMapGeneration=0;
 function destroyPushAlertMiniMap(){
+  ++pushAlertMapGeneration;
+  if(pushAlertMapTimer!==null){clearTimeout(pushAlertMapTimer);pushAlertMapTimer=null;}
+  if(pushAlertMiniMapResize){pushAlertMiniMapResize.disconnect();pushAlertMiniMapResize=null;}
   if(pushAlertMiniMap){pushAlertMiniMap.remove();pushAlertMiniMap=null;}
+}
+// Parse only recognized SAME/FIPS codes, including explicit statewide codes.
+// A nonzero SAME subdivision digit denotes a partial county: show the county
+// as a geographic reference, not as the precise footprint of that alert.
+function popupBoundaryTargets(alert){
+  const statewide=new Set(),counties=new Set(),knownStates=new Set();
+  const add=value=>{
+    let code=String(value??"").trim();
+    if(!/^\d{2}$|^\d{5}$|^\d{6}$/.test(code))return;
+    if(code.length===6)code=code.slice(1);
+    const state=code.slice(0,2);
+    if(!stateFipsToPostal[state])return;
+    knownStates.add(state);
+    if(code.length===2||code.slice(2)==="000")statewide.add(state);
+    else counties.add(code);
+  };
+  const geo=alert.geocode||{};
+  String(alert.county_code||"").split(/[,;\s]+/).forEach(add);
+  for(const item of asArray(geo.items)){
+    if(item&&typeof item==="object"&&/^(same|fips|fips6|fips5)$/i.test(String(item.valueName??item.valuename??""))){
+      String(item.value??"").split(/[,;\s]+/).forEach(add);
+    }
+  }
+  for(const item of asArray(geo.counties)){
+    if(!item||typeof item!=="object")continue;
+    const state=String(item.state_fips??""),county=String(item.county_fips??"");
+    if(/^\d{1,2}$/.test(state)&&/^\d{1,3}$/.test(county))add(state.padStart(2,"0")+county.padStart(3,"0"));
+  }
+  for(const postal of alert.stateCodes||[]){if(statePostalToFips[postal])knownStates.add(statePostalToFips[postal]);}
+  // Explicit statewide references supersede county outlines within the same state.
+  for(const code of counties)if(statewide.has(code.slice(0,2)))counties.delete(code);
+  return {statewide,counties,knownStates,names:countyNameCandidates(alert)};
 }
 function popupMapLocation(alert){
   const geometry=getAlertGeometry(alert);
@@ -782,35 +820,117 @@ function popupMapLocation(alert){
   const numeric=value=>value!==null&&value!==undefined&&String(value).trim()!==""&&Number.isFinite(Number(value));
   const lat=Number(coordinate.latitude),lng=Number(coordinate.longitude);
   const point=numeric(coordinate.latitude)&&numeric(coordinate.longitude)&&Math.abs(lat)<=90&&Math.abs(lng)<=180?[lat,lng]:null;
-  return {geometry,point,hasShape:!!(geometry.polygons.length||geometry.circles.length)};
+  const boundary=popupBoundaryTargets(alert);
+  return {geometry,point,hasShape:!!(geometry.polygons.length||geometry.circles.length),boundary,hasBoundary:!!(boundary.statewide.size||boundary.counties.size||boundary.knownStates.size)};
 }
-function renderPushAlertMiniMap(alert,location){
-  const node=document.getElementById("pushAlertModalMap");
-  if(!node||(!location.hasShape&&!location.point))return;
-  if(typeof L==="undefined"){node.hidden=true;return;}
-  destroyPushAlertMiniMap();
-  node.hidden=false;
-  const miniMap=L.map(node,{scrollWheelZoom:false,zoomControl:true});
-  pushAlertMiniMap=miniMap;
-  const layerGroup=L.layerGroup().addTo(miniMap);
-  let bounds=null;
-  const addBounds=layer=>{const next=layer.getBounds();bounds=bounds?bounds.extend(next):next;};
-  location.geometry.polygons.forEach(points=>addBounds(L.polygon(points,{color:"#c62828",weight:3,fillColor:"#ef5350",fillOpacity:.18}).addTo(layerGroup)));
-  location.geometry.circles.forEach(circle=>addBounds(L.circle(circle.center,{radius:circle.radiusMeters,color:"#c62828",weight:3,fillColor:"#ef5350",fillOpacity:.16}).addTo(layerGroup)));
-  // Prefer the issuer's actual shapes; use a location point only when no shape exists.
-  if(!location.hasShape&&location.point){
-    L.marker(location.point).bindPopup("Approximate alert location").addTo(layerGroup);
+async function popupBoundaryFeatures(targets){
+  const features=[];
+  const statesToDraw=new Set(targets.statewide);
+  // Use the existing county dataset already shared by filters and the main map.
+  // Never expand an unresolved explicit county into a statewide alert.
+  if(targets.counties.size||(!targets.statewide.size&&targets.names.length&&targets.knownStates.size)){
+    try{
+      const data=await loadCountyGeoJSON();
+      const names=new Set(targets.names);
+      for(const feature of data.features||[]){
+        const id=countyFeatureId(feature),state=id.slice(0,2);
+        if(statesToDraw.has(state))continue;
+        const name=String(feature.properties?.NAME||"").trim().toLowerCase();
+        if(targets.counties.has(id)||(!targets.counties.size&&names.has(name)&&targets.knownStates.has(state)))features.push({feature,kind:"county"});
+      }
+    }catch(error){console.warn("Popup county boundaries unavailable:",error);}
   }
-  requestAnimationFrame(()=>{
-    // The popup may have been dismissed or replaced before the next frame.
-    if(pushAlertMiniMap!==miniMap||node.hidden||!node.isConnected)return;
-    miniMap.invalidateSize();
-    if(bounds&&bounds.isValid())miniMap.fitBounds(bounds.pad(.16),{maxZoom:11,animate:false});
-    else if(location.point)miniMap.setView(location.point,10,{animate:false});
-    else return;
-    // Request only tiles for the visible view, after the final map bounds are known.
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(miniMap);
-  });
+  // State reference only if no narrower explicit county was supplied. A
+  // state inferred from metadata is not represented as an exact alert area.
+  if(!features.length&&!targets.counties.size&&!targets.statewide.size){
+    for(const state of targets.knownStates)statesToDraw.add(state);
+  }
+  if(statesToDraw.size){
+    try{
+      const data=await loadStateGeoJSON();
+      for(const feature of data.features||[]){
+        const name=String(feature.properties?.name||feature.properties?.NAME||"").trim().toLowerCase();
+        const postal=states.find(([code,label])=>label.toLowerCase()===name)?.[0];
+        const fips=postal&&statePostalToFips[postal];
+        if(fips&&statesToDraw.has(fips))features.push({feature,kind:"state"});
+      }
+    }catch(error){console.warn("Popup state boundaries unavailable:",error);}
+  }
+  return features;
+}
+// Calculate a geographic bounding box for a CAP circle before Leaflet has a
+// map view. Leaflet's Circle.getBounds() depends on projected map coordinates.
+function popupCircleBounds(circle){
+  const [lat,lng]=circle.center,angular=circle.radiusMeters/6371008.8;
+  const rad=Math.PI/180,latDelta=angular/rad;
+  const south=Math.max(-90,lat-latDelta),north=Math.min(90,lat+latDelta);
+  const cosLat=Math.cos(lat*rad);
+  const lonDelta=south<=-90||north>=90||cosLat<1e-10?180:Math.asin(Math.min(1,Math.sin(angular)/cosLat))/rad;
+  return L.latLngBounds([south,lng-lonDelta],[north,lng+lonDelta]);
+}
+async function renderPushAlertMiniMap(alert,location){
+  const node=document.getElementById("pushAlertModalMap"),note=document.getElementById("pushAlertModalMapStatus");
+  if(!node||!note)return;
+  destroyPushAlertMiniMap();
+  const generation=pushAlertMapGeneration;
+  const stillCurrent=()=>generation===pushAlertMapGeneration&&node.isConnected&&!document.getElementById("pushAlertModal").hidden;
+  const unavailable=message=>{if(stillCurrent()){node.hidden=true;note.hidden=false;note.textContent=message;}};
+  note.hidden=false;note.textContent="Loading alert map…";
+  if(typeof L==="undefined"){unavailable("Alert map unavailable.");return;}
+  try{
+    const layers=[];let bounds=null,caption="";
+    const add=(layer,next)=>{if(next?.isValid()){layers.push(layer);bounds=bounds?bounds.extend(next):next;}};
+    const color=typeColors[alert.type]||typeColors.OTHER;
+    if(location.hasShape){
+      for(const points of location.geometry.polygons){add(L.polygon(points,{color,weight:3,fillColor:color,fillOpacity:.18}),L.latLngBounds(points));}
+      for(const circle of location.geometry.circles){add(L.circle(circle.center,{radius:circle.radiusMeters,color,weight:3,fillColor:color,fillOpacity:.16}),popupCircleBounds(circle));}
+      caption="Area supplied by the alert issuer.";
+    }
+    if(!layers.length&&location.point){
+      const marker=L.marker(location.point).bindPopup("Approximate alert location");
+      add(marker,L.latLngBounds([location.point,location.point]));
+      caption="Approximate alert location; not the full affected area.";
+    }
+    if(!layers.length&&location.hasBoundary){
+      const features=await popupBoundaryFeatures(location.boundary);
+      if(!stillCurrent())return;
+      for(const {feature,kind} of features){
+        const layer=L.geoJSON(feature,{style:{color,weight:2.5,dashArray:"6 5",fillColor:color,fillOpacity:.12}});
+        add(layer,layer.getBounds());
+      }
+      const kinds=new Set(features.map(f=>f.kind));
+      caption=(kinds.size>1?"County and state outlines":kinds.has("county")?"County outline(s)":"State outline(s)")+" for geographic reference; not the precise alert footprint.";
+    }
+    if(!stillCurrent())return;
+    if(!layers.length||!bounds?.isValid()){unavailable("No map is available for this alert’s geographic information.");return;}
+    node.hidden=false;
+    // Allow the modal and its scroll area to get their actual dimensions.
+    // The second frame is particularly useful when an iPhone resumes from lock.
+    const layoutReady=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    await layoutReady();
+    if(!stillCurrent())return;
+    if(!node.clientWidth||!node.clientHeight){await layoutReady();if(!stillCurrent())return;}
+    if(!node.clientWidth||!node.clientHeight){unavailable("Map could not be displayed in this view.");return;}
+    const miniMap=L.map(node,{scrollWheelZoom:false,zoomControl:true});
+    pushAlertMiniMap=miniMap;
+    // Establish a view BEFORE creating projected circle layers or downloading tiles.
+    miniMap.fitBounds(bounds.pad(.16),{maxZoom:11,animate:false});
+    for(const layer of layers)layer.addTo(miniMap);
+    miniMap.invalidateSize({pan:false,animate:false});
+    if(typeof ResizeObserver!=="undefined"){
+      pushAlertMiniMapResize=new ResizeObserver(()=>{if(stillCurrent()&&pushAlertMiniMap===miniMap)miniMap.invalidateSize({pan:false,animate:false});});
+      pushAlertMiniMapResize.observe(node);
+    }
+    note.textContent=caption;
+    let tileLoaded=false;
+    const tiles=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'});
+    tiles.on("tileload",()=>{if(stillCurrent()){tileLoaded=true;note.textContent=caption;if(pushAlertMapTimer!==null){clearTimeout(pushAlertMapTimer);pushAlertMapTimer=null;}}});
+    pushAlertMapTimer=setTimeout(()=>{if(stillCurrent()&&!tileLoaded)note.textContent=caption+" Base map tiles unavailable; geographic outline or marker shown.";},8000);
+    tiles.addTo(miniMap);
+  }catch(error){
+    console.warn("Alert popup map could not be rendered:",error);
+    if(stillCurrent()){destroyPushAlertMiniMap();node.hidden=true;note.hidden=false;note.textContent="Unable to display the alert map.";}
+  }
 }
 function showPushAlertModal(alert){
   const modal=document.getElementById("pushAlertModal");
@@ -823,13 +943,15 @@ function showPushAlertModal(alert){
   destroyPushAlertMiniMap();
   content.replaceChildren();
   const mapLocation=popupMapLocation(alert);
-  const hasMap=mapLocation.hasShape||!!mapLocation.point;
+  const hasMap=mapLocation.hasShape||!!mapLocation.point||mapLocation.hasBoundary;
   const automaticMap=alert.type==="WEA"||alert.type==="EAS";
   if(hasMap){
     const mapNode=document.createElement("div");
     mapNode.id="pushAlertModalMap";
     mapNode.hidden=true;
     mapNode.setAttribute("aria-label","Alert location map");
+    const mapStatus=document.createElement("p");
+    mapStatus.id="pushAlertModalMapStatus";mapStatus.hidden=true;mapStatus.setAttribute("aria-live","polite");
     if(!automaticMap){
       const mapButton=document.createElement("button");
       mapButton.type="button";
@@ -838,12 +960,13 @@ function showPushAlertModal(alert){
       mapButton.setAttribute("aria-controls",mapNode.id);
       mapButton.addEventListener("click",()=>{
         if(!mapNode.isConnected||modal.hidden)return;
+        mapButton.hidden=true;
         renderPushAlertMiniMap(alert,mapLocation);
-        if(!mapNode.hidden)mapButton.hidden=true;
       });
       content.appendChild(mapButton);
     }
     content.appendChild(mapNode);
+    content.appendChild(mapStatus);
   }
   const addLine=(text,className="push-alert-meta")=>{
     if(text===null||text===undefined||String(text).trim()==="")return;
@@ -1393,7 +1516,7 @@ function prepareAlert(row) {
       } else if(/\b(between|\bto\b)\b/i.test(areaLabel)){
         areaSuffix=areaLabel;
       } else if(/\b(park|intersection|near|highway|hwy|street|st\.?|avenue|ave\.?|road|rd\.?|boulevard|blvd\.?|drive|dr\.?|lane|ln\.?|court|ct\.?|route|rte\.?)\b/i.test(areaLabel)){
-        areaSuffix="near "+areaLabel;
+        areaSuffix=/\bnear\b/i.test(areaLabel)?areaLabel.replace(/^(?:near\s+)+/i,"near "):"near "+areaLabel;
       } else {
         areaSuffix=areaLabel;
       }
@@ -1667,7 +1790,7 @@ function filteredMapAlerts(){
 function addTextElement(parent,tag,text,className){const e=document.createElement(tag);e.textContent=text;if(className)e.className=className;parent.appendChild(e);return e;}
 function popupFor(alert){const p=document.createElement("div");p.className="map-popup";addTextElement(p,"h3",alert.event);addTextElement(p,"p",alert.place||"Location description unavailable");addTextElement(p,"p",alert.type+" · "+alertStatusLabel(alert),"popup-type");addTextElement(p,"p","Issued:\n"+formatAlertTime(alert.issued_at,alert));addTextElement(p,"p","Expires:\n"+formatAlertTime(alert.expires_at,alert));if(["cancelled","updated"].includes(String(alert.status||"").toLowerCase()))addTextElement(p,"p",(alert.status==="cancelled"?"Cancelled":"Superseded")+" at:\n"+formatAlertTime(alert.updated_at,alert));const link=document.createElement("button");link.type="button";link.className="popup-view-alert";link.textContent="View full alert details ↓";link.addEventListener("click",()=>revealAlertInList(alert));p.appendChild(link);return p;}
 function addAlertPopup(layer,alert,latlng,color){L.circleMarker(latlng,{radius:6,color:"#fff",weight:2,fillColor:color,fillOpacity:.95}).bindPopup(popupFor(alert)).addTo(layer);}
-function parseCapPoint(text){if(typeof text!=="string")return null;const p=text.trim().split(",");if(p.length!==2)return null;const lat=Number(p[0].trim()),lng=Number(p[1].trim());if(!Number.isFinite(lat)||!Number.isFinite(lng)||lat< -90||lat>90||lng< -180||lng>180)return null;return[lat,lng];}
+function parseCapPoint(text){if(typeof text!=="string")return null;const p=text.trim().split(",");if(p.length!==2||p.some(value=>!value.trim()))return null;const lat=Number(p[0].trim()),lng=Number(p[1].trim());if(!Number.isFinite(lat)||!Number.isFinite(lng)||lat< -90||lat>90||lng< -180||lng>180)return null;return[lat,lng];}
 function getAlertGeometry(alert){const polygons=[],circles=[];asArray(alert.polygon).forEach(raw=>{if(typeof raw!=="string")return;const pts=raw.trim().split(/\s+/).map(parseCapPoint).filter(Boolean);if(pts.length>=3)polygons.push(pts);});asArray(alert.circle).forEach(raw=>{if(typeof raw!=="string")return;const p=raw.trim().split(/\s+/);if(p.length!==2)return;const center=parseCapPoint(p[0]),radius=Number(p[1]);if(center&&Number.isFinite(radius)&&radius>0)circles.push({center,radiusMeters:radius});});return{polygons,circles};}
 function alertKey(alert){return String(alert.cap_identifier||alert.id||alert.event);}
 function mergeBounds(current,next){if(!next||!next.isValid())return current||null;if(!current)return L.latLngBounds(next.getSouthWest(),next.getNorthEast());return current.extend(next);}
@@ -1726,8 +1849,8 @@ function revealAlertInList(alert){
 // Boundary datasets are loaded only when an alert needs a county/state fallback.
 const COUNTY_GEOJSON_URL="https://raw.githubusercontent.com/plotly/datasets/master/geojson-counties-fips.json";
 const STATE_GEOJSON_URL="https://raw.githubusercontent.com/PublicaMundi/MappingAPI/master/data/geojson/us-states.json";
-async function loadCountyGeoJSON(){if(!countyGeoJSONPromise)countyGeoJSONPromise=fetch(COUNTY_GEOJSON_URL).then(r=>{if(!r.ok)throw new Error("County boundary data unavailable");return r.json();});return countyGeoJSONPromise;}
-async function loadStateGeoJSON(){if(!stateGeoJSONPromise)stateGeoJSONPromise=fetch(STATE_GEOJSON_URL).then(r=>{if(!r.ok)throw new Error("State boundary data unavailable");return r.json();});return stateGeoJSONPromise;}
+async function loadCountyGeoJSON(){if(!countyGeoJSONPromise)countyGeoJSONPromise=fetch(COUNTY_GEOJSON_URL).then(r=>{if(!r.ok)throw new Error("County boundary data unavailable");return r.json();}).catch(error=>{countyGeoJSONPromise=null;throw error;});return countyGeoJSONPromise;}
+async function loadStateGeoJSON(){if(!stateGeoJSONPromise)stateGeoJSONPromise=fetch(STATE_GEOJSON_URL).then(r=>{if(!r.ok)throw new Error("State boundary data unavailable");return r.json();}).catch(error=>{stateGeoJSONPromise=null;throw error;});return stateGeoJSONPromise;}
 function countyFipsList(alert){
   const raw=String(alert.county_code||"");const codes=new Set();
   // FEMA county codes are commonly concatenated five-digit state+county FIPS values.
