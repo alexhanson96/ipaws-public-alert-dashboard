@@ -371,12 +371,14 @@ body.dark-mode .santa-tracker-credit a { color:#91c9f2; }
 }
 
 
-/* Mobile push notification testing panel */
+/* Push notification controls for phones and desktop browsers */
 .push-panel { margin-bottom:20px; padding:18px; border:1px solid var(--border); border-radius:9px; background:#fff; }
 .push-panel h2 { margin:0 0 8px; }
 .push-intro { margin:0 0 14px; color:var(--muted); font-size:13px; line-height:1.5; }
 .push-controls { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
 .push-field { min-width:0; }
+.push-state-actions { display:flex; flex-wrap:wrap; gap:7px; margin-top:8px; }
+.push-state-actions button { padding:7px 10px; font-size:12px; }
 .push-field label { margin-bottom:7px; }
 #pushStateSelect { min-height:132px; }
 .push-checks { display:flex; flex-wrap:wrap; gap:9px 16px; }
@@ -568,13 +570,14 @@ body.dark-mode .push-status { background:#252f37; color:#e4e9ed; }
   <p class="subscribe-notice" role="note"><strong>In development — not available for public use yet.</strong> Email subscriptions are still being built and are not accepting registrations at this time.</p>
 
   <section class="push-panel" id="pushPanel" aria-labelledby="pushHeading">
-    <h2 id="pushHeading">Mobile Push Alerts <span class="tag">TESTING</span></h2>
-    <p class="push-intro">Test native notifications from IPAWS Alerts on your phone or computer. During testing, notifications go only to devices you explicitly subscribe. On iPhone, first add this site to your Home Screen and open it from that icon.</p>
+    <h2 id="pushHeading">Push Alerts <span class="tag">TESTING</span></h2>
+    <p class="push-intro">Receive IPAWS alerts on this device, whether it is a phone or desktop computer. Each browser/device needs its own subscription. On iPhone, first add this site to your Home Screen and open it from that icon. On Windows, use a supported browser such as Chrome or Edge and allow notifications when prompted.</p>
     <div class="push-controls">
       <div class="push-field">
         <label for="pushStateSelect">NOTIFY ME ABOUT THESE STATES</label>
         <select id="pushStateSelect" multiple size="6" aria-describedby="pushStateHelp"></select>
-        <p class="meta" id="pushStateHelp">Choose one or more states. Hold Ctrl (Windows) or Command (Mac) to select multiple.</p>
+        <div class="push-state-actions"><button type="button" id="pushSelectAllStates">Select All</button><button type="button" id="pushClearAllStates">Clear All</button></div>
+        <p class="meta" id="pushStateHelp">Choose one or more states, or use Select All. No states are selected by default.</p>
       </div>
       <div class="push-field">
         <label>ALERT CATEGORIES</label>
@@ -653,7 +656,9 @@ async function pushApi(path,body){
 }
 async function initializePushControls(){
   const stateSelect=document.getElementById("pushStateSelect");
-  states.forEach(([code,name])=>{const option=document.createElement("option");option.value=code;option.textContent=name;if(code==="WI"||code==="MN")option.selected=true;stateSelect.appendChild(option);});
+  states.forEach(([code,name])=>{const option=document.createElement("option");option.value=code;option.textContent=name;stateSelect.appendChild(option);});
+  document.getElementById("pushSelectAllStates").addEventListener("click",()=>{[...stateSelect.options].forEach(option=>option.selected=true);});
+  document.getElementById("pushClearAllStates").addEventListener("click",()=>{[...stateSelect.options].forEach(option=>option.selected=false);});
   const enable=document.getElementById("enablePushButton");
   const test=document.getElementById("sendPushTestButton");
   const disable=document.getElementById("disablePushButton");
