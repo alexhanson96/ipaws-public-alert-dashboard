@@ -465,7 +465,7 @@ body.dark-mode .push-status { background:#252f37; color:#e4e9ed; }
       <div><label for="femaArchiveFrom">FROM ISSUE DATE</label><input type="date" id="femaArchiveFrom"></div>
       <div><label for="femaArchiveTo">THROUGH ISSUE DATE</label><input type="date" id="femaArchiveTo"></div>
       <button type="button" id="clearFemaArchiveDates">Clear dates</button>
-      <p class="meta" id="femaArchiveDateNote">Choose a date range to search older archived alerts. Without dates, the dashboard shows the most recently loaded records.</p>
+      <p class="meta" id="femaArchiveDateNote">Choose a date range to search older archived alerts. Without dates, the FEMA archive shows alerts issued in the last 24 hours.</p>
     </div>
     <div id="femaAlertList"></div>
     <div class="pagination" id="femaPagination" hidden aria-label="FEMA IPAWS alert pages"></div>
@@ -510,7 +510,7 @@ body.dark-mode .push-status { background:#252f37; color:#e4e9ed; }
         <div><label for="nwsArchiveFrom">FROM ISSUE DATE</label><input type="date" id="nwsArchiveFrom"></div>
         <div><label for="nwsArchiveTo">THROUGH ISSUE DATE</label><input type="date" id="nwsArchiveTo"></div>
         <button type="button" id="clearNwsArchiveDates">Clear dates</button>
-        <p class="meta" id="nwsArchiveDateNote">Choose a date range to search older archived alerts. Without dates, the dashboard shows the most recently loaded records.</p>
+        <p class="meta" id="nwsArchiveDateNote">Choose a date range to search older archived alerts. Without dates, the FEMA archive shows alerts issued in the last 24 hours.</p>
       </div>
       <div id="nwsAlertList"></div>
       <div class="pagination" id="nwsPagination" hidden aria-label="NWS alert pages"></div>
@@ -1358,7 +1358,16 @@ function isFemaAlert(a){
 function sectionBaseAlerts(section,sectionView){
   const visible=alerts.filter(a=>!isCancellationShell(a)).filter(a=>sectionView==="active"?a.active:!a.active);
   if(section==="fema")return visible.filter(isFemaAlert);
-  return visible.filter(a=>a.type==="NWS").filter(a=>!isSuppressedByFemaWea(a,visible));
+  const nws=visible.filter(a=>a.type==="NWS").filter(a=>!isSuppressedByFemaWea(a,visible));
+  if(sectionView==="archive"){
+    const cutoff=Date.now()-2*60*60*1000;
+    return nws.filter(a=>{
+      if(!a.expires_at)return true;
+      const expiresAt=new Date(a.expires_at).getTime();
+      return !Number.isFinite(expiresAt)||expiresAt>=cutoff;
+    });
+  }
+  return nws;
 }
 function sectionFilteredAlerts(section,ignoreSectionToggle=false){
   const sectionView=sectionViews[section];
@@ -1850,11 +1859,32 @@ async function loadAlerts(){
   try{
     const columns=["id","cap_identifier","sender","source","event","event_code","alert_type","headline","description","instruction","state","state_code","county","county_code","area_description","geocode","polygon","circle","issued_at","effective_at","expires_at","status","updated_at","raw_cap"].join(",");
     const headers={"apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+SUPABASE_PUBLISHABLE_KEY};
-    // Keep the general dashboard load limited to the newest 1,000 records.
+    // Keep the general dashboard load bounded, but load FEMA IPAWS history
+    // separately for the rolling 24-hour archive. NWS is excluded server-side
+    // before pagination, so it cannot consume FEMA archive result pages.
     const endpoint=SUPABASE_URL+"/rest/v1/alerts?select="+columns+"&order=issued_at.desc,id.desc&limit=1000";
     const response=await fetch(endpoint,{method:"GET",headers,cache:"no-store"});
     if(!response.ok)throw new Error("Supabase returned "+response.status+": "+await response.text());
     const rows=await response.json();
+
+    const femaRows=[];
+    const femaCutoff=new Date(Date.now()-24*60*60*1000).toISOString();
+    for(let offset=0;;offset+=1000){
+      const params=new URLSearchParams({
+        select:columns,
+        or:"(alert_type.eq.WEA,alert_type.eq.EAS,source.ilike.*FEMA*)",
+        alert_type:"not.eq.NWS",
+        issued_at:"gte."+femaCutoff,
+        order:"issued_at.desc,id.desc",
+        limit:"1000",
+        offset:String(offset)
+      });
+      const femaResponse=await fetch(SUPABASE_URL+"/rest/v1/alerts?"+params.toString(),{method:"GET",headers,cache:"no-store"});
+      if(!femaResponse.ok)throw new Error("Supabase recent FEMA query returned "+femaResponse.status+": "+await femaResponse.text());
+      const batch=await femaResponse.json();
+      femaRows.push(...batch);
+      if(batch.length<1000)break;
+    }
 
     // Separately retrieve active NWS records so an older alert cannot disappear
     // merely because 1,000 newer FEMA/NWS records have arrived. This pagination
@@ -1879,7 +1909,9 @@ async function loadAlerts(){
 
     setHealthItem("supabase",true);
     await updateCounties();
-    recentAlerts=rows.map(prepareAlert);
+    const baseAlerts=rows.map(prepareAlert);
+    const recentFemaAlerts=femaRows.map(prepareAlert).filter(isFemaAlert);
+    recentAlerts=[...new Map([...baseAlerts,...recentFemaAlerts].map(a=>[String(a.cap_identifier||a.id),a])).values()];
     const activeNwsAlerts=activeNwsRows.map(prepareAlert).filter(a=>a.type==="NWS"&&a.active);
     await enrichAlertCities(recentAlerts);
     await enrichAlertCities(activeNwsAlerts);
@@ -1936,7 +1968,13 @@ async function loadArchiveDateRange(section){
   if(!fromValue&&!toValue){render();return;}
   if(fromValue&&toValue&&fromValue>toValue){render();return;}
   const columns=["id","cap_identifier","sender","source","event","event_code","alert_type","headline","description","instruction","state","state_code","county","county_code","area_description","geocode","polygon","circle","issued_at","effective_at","expires_at","status","updated_at","raw_cap"].join(",");
-  const params=new URLSearchParams({select:columns,order:"issued_at.desc",limit:"1000"});
+  const params=new URLSearchParams({select:columns,order:"issued_at.desc,id.desc",limit:"1000"});
+  // Apply the source filter in PostgREST before pagination. FEMA searches never
+  // download NWS pages; NWS searches stay scoped to NWS-originated rows.
+  params.set("or",section==="fema"
+    ?"(alert_type.eq.WEA,alert_type.eq.EAS,source.ilike.*FEMA*)"
+    :"(source.eq.NWS,alert_type.eq.NWS)");
+  if(section==="fema")params.set("alert_type","not.eq.NWS");
   const fromIso=fromValue?new Date(fromValue+"T00:00:00").toISOString():null;
   const toIso=toValue?new Date(toValue+"T23:59:59.999").toISOString():null;
   if(fromIso&&toIso)params.set("and","(issued_at.gte."+fromIso+",issued_at.lte."+toIso+")");
@@ -1972,13 +2010,13 @@ async function loadArchiveDateRange(section){
     const merged=new Map(recentAlerts.map(a=>[String(a.cap_identifier||a.id),a]));
     Object.values(archiveCache).forEach(cache=>cache.forEach((a,key)=>merged.set(key,a)));
     alerts=[...merged.values()];
-    archiveControls[section].note.textContent="Choose a date range to search older archived alerts. Without dates, the dashboard shows the most recently loaded records.";updateCounts();render();
+    archiveControls[section].note.textContent="Choose a date range to search older archived alerts. Without dates, the FEMA archive shows alerts issued in the last 24 hours.";updateCounts();render();
   });
 });
 async function resetDashboard(){
   stateFilter.value="";countyFilter.value="";typeFilter.value="";eventFilter.value="";
   hideFemaTests.checked=true;hideRoutineNws.checked=true;femaSelectedStates.clear();femaSelectedEvents.clear();nwsSelectedStates.clear();nwsSelectedEvents.clear();document.getElementById("nwsSearch").value="";
-  ["fema","nws"].forEach(section=>{sectionViews[section]="active";sectionPages[section]=1;archiveControls[section].from.value="";archiveControls[section].to.value="";archiveControls[section].wrap.hidden=true;archiveControls[section].note.textContent="Choose a date range to search older archived alerts. Without dates, the dashboard shows the most recently loaded records.";});
+  ["fema","nws"].forEach(section=>{sectionViews[section]="active";sectionPages[section]=1;archiveControls[section].from.value="";archiveControls[section].to.value="";archiveControls[section].wrap.hidden=true;archiveControls[section].note.textContent="Choose a date range to search older archived alerts. Without dates, the FEMA archive shows alerts issued in the last 24 hours.";});
   Object.values(archiveCache).forEach(cache=>cache.clear());alerts=recentAlerts.slice();
   ["femaActiveTab","nwsActiveTab"].forEach(id=>document.getElementById(id).classList.add("selected"));
   ["femaArchiveTab","nwsArchiveTab"].forEach(id=>document.getElementById(id).classList.remove("selected"));
