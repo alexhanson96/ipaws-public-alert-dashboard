@@ -810,63 +810,79 @@ async function fetchAlertForPushLink(id){
   const rows=await response.json();
   return rows.length?prepareAlert(rows[0]):null;
 }
-let pushAlertOpening=false;
-async function openAlertFromPushLink(){
-  if(pushAlertOpening)return;
-  const id=new URLSearchParams(location.search).get("alert");
-  if(!id)return;
-  pushAlertOpening=true;
-  if(!id)return;
-  let alert=alerts.find(item=>String(item.id)===id||String(item.cap_identifier||"")===id);
-  if(!alert){
+const pushAlertOpeningIds=new Set();
+async function openAlertFromPushLink(requestedId=null){
+  const id=String(requestedId||new URLSearchParams(location.search).get("alert")||"");
+  if(!id||pushAlertOpeningIds.has(id))return;
+  pushAlertOpeningIds.add(id);
+  try{
+    let alert=alerts.find(item=>String(item.id)===id||String(item.cap_identifier||"")===id);
+    if(!alert){
+      try{
+        alert=await fetchAlertForPushLink(id);
+        if(alert){
+          await enrichAlertCities([alert]);
+          const key=String(alert.cap_identifier||alert.id);
+          alerts=[...alerts.filter(item=>String(item.cap_identifier||item.id)!==key),alert];
+        }
+      }catch(error){console.error("Could not retrieve alert opened from push notification:",error);}
+    }
+    if(!alert){
+      mapNote.textContent="The alert from this notification could not be retrieved. It may have expired or been removed from the database.";
+      return;
+    }
+    if(isMobilePushDisplay()){
+      showPushAlertModal(alert);
+      return;
+    }
+
+    // Desktop retains the existing behavior: navigate to the alert in the dashboard.
+    stateFilter.value="";
+    countyFilter.value="";
+    typeFilter.value="";
+    eventFilter.value="";
+    document.getElementById("nwsSearch").value="";
+    femaSelectedStates.clear();
+    femaSelectedEvents.clear();
+    nwsSelectedStates.clear();
+    nwsSelectedEvents.clear();
+    hideFemaTests.checked=false;
+    hideRoutineNws.checked=false;
+    archiveControls.fema.from.value="";
+    archiveControls.fema.to.value="";
+    archiveControls.nws.from.value="";
+    archiveControls.nws.to.value="";
+
+    const section=alert.type==="NWS"?"nws":"fema";
+    sectionViews[section]=alert.active?"active":"archive";
+    sectionPages[section]=1;
+    const activeTab=document.getElementById(section+"ActiveTab");
+    const archiveTab=document.getElementById(section+"ArchiveTab");
+    activeTab.classList.toggle("selected",!!alert.active);
+    archiveTab.classList.toggle("selected",!alert.active);
+    archiveControls[section].wrap.hidden=!!alert.active;
+
+    render();
+    revealAlertInList(alert);
+    history.replaceState({},document.title,location.pathname+location.hash);
+  }finally{
+    pushAlertOpeningIds.delete(id);
+  }
+}
+
+// The service worker also sends the notification URL to an already-running page.
+// This covers the case where iOS reuses the background Home Screen app.
+if("serviceWorker" in navigator){
+  navigator.serviceWorker.addEventListener("message",event=>{
+    const message=event.data;
+    if(message?.type!=="OPEN_PUSH_ALERT"||typeof message.url!=="string")return;
     try{
-      alert=await fetchAlertForPushLink(id);
-      if(alert){
-        await enrichAlertCities([alert]);
-        const key=String(alert.cap_identifier||alert.id);
-        alerts=[...alerts.filter(item=>String(item.cap_identifier||item.id)!==key),alert];
-      }
-    }catch(error){console.error("Could not retrieve alert opened from push notification:",error);}
-  }
-  if(!alert){
-    mapNote.textContent="The alert from this notification could not be retrieved. It may have expired or been removed from the database.";
-    return;
-  }
-  if(isMobilePushDisplay()){
-    showPushAlertModal(alert);
-    return;
-  }
-
-  // Desktop retains the existing behavior: navigate to the alert in the dashboard.
-  // Remove filters that could otherwise hide the alert opened from a notification.
-  stateFilter.value="";
-  countyFilter.value="";
-  typeFilter.value="";
-  eventFilter.value="";
-  document.getElementById("nwsSearch").value="";
-  femaSelectedStates.clear();
-  femaSelectedEvents.clear();
-  nwsSelectedStates.clear();
-  nwsSelectedEvents.clear();
-  hideFemaTests.checked=false;
-  hideRoutineNws.checked=false;
-  archiveControls.fema.from.value="";
-  archiveControls.fema.to.value="";
-  archiveControls.nws.from.value="";
-  archiveControls.nws.to.value="";
-
-  const section=alert.type==="NWS"?"nws":"fema";
-  sectionViews[section]=alert.active?"active":"archive";
-  sectionPages[section]=1;
-  const activeTab=document.getElementById(section+"ActiveTab");
-  const archiveTab=document.getElementById(section+"ArchiveTab");
-  activeTab.classList.toggle("selected",!!alert.active);
-  archiveTab.classList.toggle("selected",!alert.active);
-  archiveControls[section].wrap.hidden=!!alert.active;
-
-  render();
-  revealAlertInList(alert);
-  history.replaceState({},document.title,location.pathname+location.hash);
+      const target=new URL(message.url,location.origin);
+      if(target.origin!==location.origin)return;
+      const id=target.searchParams.get("alert");
+      if(id)openAlertFromPushLink(id);
+    }catch(error){console.warn("Could not handle notification navigation message:",error);}
+  });
 }
 
 
