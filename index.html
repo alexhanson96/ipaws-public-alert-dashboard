@@ -449,7 +449,7 @@ body.dark-mode #pushAlertModal .push-alert-footer{background:#202d38;border-colo
   <div class="stats">
     <div class="stat" aria-label="Active IPAWS alerts"><strong id="activeCount">0</strong><span>Active IPAWS Alerts</span><small id="activeTestCount" class="stat-subtext" hidden></small></div>
     <div class="stat"><strong id="activeNwsCount">0</strong><span>Active NWS alerts (all types)</span></div>
-    <div class="stat"><strong id="archiveCount">0</strong><span>Archived alerts (last 72 hours)</span></div>
+    <div class="stat"><strong id="archiveCount">—</strong><span>Archived alerts (last 72 hours)</span></div>
     <div class="stat"><strong id="lastRefresh" class="last-refresh-value">Waiting…</strong><span>Last Data Refresh</span></div>
   </div>
   <section class="panel">
@@ -532,7 +532,7 @@ body.dark-mode #pushAlertModal .push-alert-footer{background:#202d38;border-colo
         <div><label for="nwsArchiveFrom">FROM ISSUE DATE</label><input type="date" id="nwsArchiveFrom"></div>
         <div><label for="nwsArchiveTo">THROUGH ISSUE DATE</label><input type="date" id="nwsArchiveTo"></div>
         <button type="button" id="clearNwsArchiveDates">Clear dates</button>
-        <p class="meta" id="nwsArchiveDateNote">Choose a date range to search older archived alerts. Without dates, the FEMA archive shows alerts issued in the last 24 hours.</p>
+        <p class="meta" id="nwsArchiveDateNote">Expired NWS alerts remain visible for up to two hours. Choose a date range to narrow the archive.</p>
       </div>
       <div id="nwsAlertList"></div>
       <div class="pagination" id="nwsPagination" hidden aria-label="NWS alert pages"></div>
@@ -1392,7 +1392,6 @@ function isCancellationShell(a) {
 }
 
 function updateCounts(){
-  const now=Date.now(),cutoff=now-72*60*60*1000;
   const activeFemaAlerts=alerts.filter(a=>a.active&&isFemaAlert(a));
   document.getElementById("activeCount").textContent=activeFemaAlerts.length;
   const activeTests=activeFemaAlerts.filter(isTestAlert).length;
@@ -1400,12 +1399,7 @@ function updateCounts(){
   testNote.textContent=activeTests?`includes ${activeTests.toLocaleString()} test message${activeTests===1?"":"s"}`:"";
   testNote.hidden=activeTests===0;
   document.getElementById("activeNwsCount").textContent=alerts.filter(a=>a.active&&a.type==="NWS").length;
-  document.getElementById("archiveCount").textContent=alerts.filter(a=>{
-    if(a.active)return false;
-    const stamp=a.expires_at||a.updated_at||a.issued_at;
-    const t=stamp?new Date(stamp).getTime():NaN;
-    return Number.isFinite(t)&&t>=cutoff&&t<=now;
-  }).length;
+  document.getElementById("archiveCount").textContent=archiveTotal===null?"—":archiveTotal.toLocaleString();
   const refresh=document.getElementById("lastRefresh");
   refresh.textContent=lastSuccessfulRefresh?new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit",second:"2-digit",timeZoneName:"short"}).format(lastSuccessfulRefresh):"Not yet";
   updateActivityCounts();
@@ -1535,6 +1529,7 @@ function sectionBaseAlerts(section,sectionView){
 }
 function sectionFilteredAlerts(section,ignoreSectionToggle=false){
   const sectionView=sectionViews[section];
+  if(sectionView==="archive"&&!archiveIsLoaded(section))return [];
   let results=sectionBaseAlerts(section,sectionView)
     .filter(a=>(!stateFilter.value||a.stateCodes.includes(stateFilter.value)))
     .filter(a=>countyMatchesAlert(a,countyFilter.value))
@@ -1548,7 +1543,8 @@ function sectionFilteredAlerts(section,ignoreSectionToggle=false){
     const to=controls.to.value?new Date(controls.to.value+"T23:59:59.999"):null;
     results=results.filter(a=>{
       const issued=a.issued_at?new Date(a.issued_at):null;
-      if(!issued||Number.isNaN(issued.getTime()))return !from&&!to;
+      if(!issued||Number.isNaN(issued.getTime()))return !from&&!to&&section!=="fema";
+      if(section==="fema"&&!from&&!to&&issued.getTime()<Date.now()-24*60*60*1000)return false;
       return (!from||issued>=from)&&(!to||issued<=to);
     });
   }
@@ -1559,7 +1555,7 @@ function updateActivityCounts(){
     const activeVisible=sectionFilteredAlertsForCount(section,"active");
     const archiveVisible=sectionFilteredAlertsForCount(section,"archive");
     document.getElementById(section+"ActiveTabCount").textContent=activeVisible.length.toLocaleString();
-    document.getElementById(section+"ArchiveTabCount").textContent=archiveVisible.length.toLocaleString();
+    document.getElementById(section+"ArchiveTabCount").textContent=archiveIsLoaded(section)?archiveVisible.length.toLocaleString():"—";
 
     // The hidden/reveal number follows the section's currently selected tab.
     // Keep the section toggle disabled while calculating so hidden alerts are
@@ -1872,7 +1868,12 @@ function renderSection(section){
     const start=(sectionPages[section]-1)*sectionPageSize;
     listResults=listResults.slice(start,start+sectionPageSize);
   }
-  if(!listResults.length)addTextElement(targetList,"p",alerts.length?"No alerts match these filters.":"No alerts have been received from the database yet.","empty");
+  if(!listResults.length){
+    const waiting=sectionViews[section]==="archive"&&!archiveIsLoaded(section);
+    const message=waiting?(archiveState[section].error?"Unable to load archived alerts. Select the archive tab to retry.":"Loading archived alerts…"):
+      (alerts.length?"No alerts match these filters.":"No alerts have been received from the database yet.");
+    addTextElement(targetList,"p",message,"empty");
+  }
   listResults.forEach(a=>{
     const card=document.createElement("div");card.className="alert "+a.type+(a.active?"":" expired");card.dataset.alertKey=alertKey(a);
     const title=addTextElement(card,"h3","","alert-heading");const titleButton=document.createElement("button");titleButton.type="button";titleButton.className="alert-title-button";titleButton.textContent=((a.type==="WEA"||a.type==="EAS")&&a.eventCode?a.eventCode+": ":"")+a.event;title.appendChild(titleButton);
@@ -2017,75 +2018,185 @@ async function enrichAlertCities(alertRows){
   await Promise.all(Array.from({length:Math.min(4,candidates.length)},()=>worker()));
 }
 
-async function loadAlerts(){
-  if(!SUPABASE_PUBLISHABLE_KEY||SUPABASE_PUBLISHABLE_KEY==="PASTE_YOUR_PUBLISHABLE_KEY_HERE"){statusBadge.textContent="DATABASE KEY NOT CONFIGURED";femaAlertList.textContent="The Supabase Publishable key has not been entered.";nwsAlertList.textContent="The Supabase Publishable key has not been entered.";return;}
-  statusBadge.textContent="CONNECTING TO DATABASE";
-  try{
-    const columns=["id","cap_identifier","sender","source","event","event_code","alert_type","headline","description","instruction","state","state_code","county","county_code","area_description","geocode","polygon","circle","issued_at","effective_at","expires_at","status","updated_at","raw_cap"].join(",");
-    const headers={"apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+SUPABASE_PUBLISHABLE_KEY};
-    // Keep the general dashboard load bounded, but load FEMA IPAWS history
-    // separately for the rolling 24-hour archive. NWS is excluded server-side
-    // before pagination, so it cannot consume FEMA archive result pages.
-    const endpoint=SUPABASE_URL+"/rest/v1/alerts?select="+columns+"&order=issued_at.desc,id.desc&limit=1000";
-    const response=await fetch(endpoint,{method:"GET",headers,cache:"no-store"});
-    if(!response.ok)throw new Error("Supabase returned "+response.status+": "+await response.text());
-    const rows=await response.json();
+// A complete active snapshot establishes the baseline. Most later requests
+// contain only rows whose publisher timestamps changed. Reconcile periodically
+// so hard deletions and missed/late updates cannot linger indefinitely.
+const ALERT_POLL_MS=120000;
+const FULL_RECONCILE_MS=15*60*1000;
+const ARCHIVE_REFRESH_MS=10*60*1000;
+const COUNT_REFRESH_MS=5*60*1000;
+let activeAlertRows=new Map();
+let syncCursor=null,lastFullSyncAt=0,alertRefreshInFlight=null;
+let archiveTotal=null,lastArchiveCountAt=0,archiveCountInFlight=null;
+const archiveState={
+  fema:{loadedKey:null,loadedAt:0,pendingKey:null,generation:0,error:""},
+  nws:{loadedKey:null,loadedAt:0,pendingKey:null,generation:0,error:""}
+};
+let nwsArchivePeers=new Map();
 
-    const femaRows=[];
-    const femaCutoff=new Date(Date.now()-24*60*60*1000).toISOString();
-    for(let offset=0;;offset+=1000){
-      const params=new URLSearchParams({
-        select:columns,
-        or:"(alert_type.eq.WEA,alert_type.eq.EAS,source.ilike.*FEMA*)",
-        alert_type:"not.eq.NWS",
-        issued_at:"gte."+femaCutoff,
-        order:"issued_at.desc,id.desc",
-        limit:"1000",
-        offset:String(offset)
-      });
-      const femaResponse=await fetch(SUPABASE_URL+"/rest/v1/alerts?"+params.toString(),{method:"GET",headers,cache:"no-store"});
-      if(!femaResponse.ok)throw new Error("Supabase recent FEMA query returned "+femaResponse.status+": "+await femaResponse.text());
-      const batch=await femaResponse.json();
-      femaRows.push(...batch);
-      if(batch.length<1000)break;
-    }
-
-    // Separately retrieve active NWS records so an older alert cannot disappear
-    // merely because 1,000 newer FEMA/NWS records have arrived. This pagination
-    // is narrowly scoped to active NWS rows, never the full historical table.
-    const activeNwsRows=[];
-    const activeAsOf=new Date().toISOString();
-    for(let offset=0;;offset+=1000){
-      const params=new URLSearchParams({
-        select:columns,
-        or:"(and(source.eq.NWS,or(expires_at.is.null,expires_at.gt."+activeAsOf+")),and(alert_type.eq.NWS,or(expires_at.is.null,expires_at.gt."+activeAsOf+")))",
-        status:"eq.active",
-        order:"issued_at.desc,id.desc",
-        limit:"1000",
-        offset:String(offset)
-      });
-      const activeResponse=await fetch(SUPABASE_URL+"/rest/v1/alerts?"+params.toString(),{method:"GET",headers,cache:"no-store"});
-      if(!activeResponse.ok)throw new Error("Supabase active NWS query returned "+activeResponse.status+": "+await activeResponse.text());
-      const batch=await activeResponse.json();
-      activeNwsRows.push(...batch);
-      if(batch.length<1000)break;
-    }
-
-    setHealthItem("supabase",true);
-    await updateCounties();
-    const baseAlerts=rows.map(prepareAlert);
-    const recentFemaAlerts=femaRows.map(prepareAlert).filter(isFemaAlert);
-    recentAlerts=[...new Map([...baseAlerts,...recentFemaAlerts].map(a=>[String(a.cap_identifier||a.id),a])).values()];
-    const activeNwsAlerts=activeNwsRows.map(prepareAlert).filter(a=>a.type==="NWS"&&a.active);
-    await enrichAlertCities(recentAlerts);
-    await enrichAlertCities(activeNwsAlerts);
-    const merged=new Map(recentAlerts.map(a=>[String(a.cap_identifier||a.id),a]));
-    // Prefer the active-query copy if a record appears in both result sets.
-    activeNwsAlerts.forEach(a=>merged.set(String(a.cap_identifier||a.id),a));
-    Object.values(archiveCache).forEach(cache=>cache.forEach((a,key)=>merged.set(key,a)));
-    alerts=[...merged.values()];lastSuccessfulRefresh=new Date();updateCounts();render();statusBadge.textContent="● DATABASE CONNECTED";await openAlertFromPushLink();
-  }catch(error){setHealthItem("supabase",false);console.error("Supabase connection error:",error);statusBadge.textContent="DATABASE CONNECTION ERROR";femaAlertList.textContent="Unable to load alerts. Please check the database connection and try again.";nwsAlertList.textContent="Unable to load alerts. Please check the database connection and try again.";mapNote.textContent="The map could not load alert records from the database.";}
+function archiveRange(section){
+  const controls=archiveControls[section];
+  return {
+    from:controls.from.value?new Date(controls.from.value+"T00:00:00").toISOString():"",
+    to:controls.to.value?new Date(controls.to.value+"T23:59:59.999").toISOString():""
+  };
 }
+function archiveKey(section){
+  const range=archiveRange(section);
+  return JSON.stringify(range);
+}
+function archiveIsLoaded(section){
+  return archiveState[section].loadedKey===archiveKey(section);
+}
+function archiveDefaultNote(section){
+  return section==="fema"?"Choose a date range to search older archived alerts. Without dates, the IPAWS archive shows alerts issued in the last 24 hours.":"Expired NWS alerts remain visible for up to two hours. Choose a date range to narrow the archive.";
+}
+async function fetchPublicAlertData(mode,options={}){
+  const params=new URLSearchParams({mode,...options});
+  const response=await fetch("/api/public-alerts?"+params.toString(),{method:"GET",headers:{Accept:"application/json"},cache:"no-store",signal:AbortSignal.timeout(45000)});
+  if(!response.ok){
+    let message="Public alert request returned HTTP "+response.status;
+    try{const body=await response.json();if(body.error)message=body.error;}catch(_){}
+    throw new Error(message);
+  }
+  const data=await response.json();
+  if(!Number.isSafeInteger(data.asOf)||data.asOf<=0)throw new Error("Invalid dashboard update timestamp");
+  if(mode==="count"){
+    if(data.mode!=="count"||!Number.isSafeInteger(data.count)||data.count<0)throw new Error("Invalid archive count");
+  }else if(!Array.isArray(data.rows)||!(data.mode===mode||(mode==="delta"&&data.mode==="snapshot"))){
+    throw new Error("Invalid dashboard alert response");
+  }
+  return data;
+}
+function rebuildDashboardAlerts(){
+  recentAlerts=[...activeAlertRows.values()];
+  const merged=new Map();
+  // Include FEMA WEA archive peers for NWS duplicate suppression, but never
+  // allow an older archive copy to overwrite a newer active record.
+  if(sectionViews.nws==="archive")nwsArchivePeers.forEach((a,key)=>merged.set(key,a));
+  ["fema","nws"].forEach(section=>{
+    if(sectionViews[section]==="archive"&&archiveIsLoaded(section)){
+      archiveCache[section].forEach((a,key)=>merged.set(key,a));
+    }
+  });
+  activeAlertRows.forEach((a,key)=>merged.set(key,a));
+  alerts=[...merged.values()];
+}
+function matchesLoadedArchive(alert,section){
+  if(alert.active||!archiveIsLoaded(section))return false;
+  if(section==="fema"&&!isFemaAlert(alert))return false;
+  if(section==="nws"&&alert.type!=="NWS")return false;
+  const {from,to}=archiveRange(section);
+  const issued=Date.parse(alert.issued_at||"");
+  if(from&&(!Number.isFinite(issued)||issued<Date.parse(from)))return false;
+  if(to&&(!Number.isFinite(issued)||issued>Date.parse(to)))return false;
+  if(section==="fema"&&!from&&!to&&(!Number.isFinite(issued)||issued<Date.now()-24*60*60*1000))return false;
+  if(section==="nws"){
+    const expires=Date.parse(alert.expires_at||"");
+    const recent=Number.isFinite(expires)?expires:issued;
+    if(!Number.isFinite(recent)||recent<Date.now()-2*60*60*1000)return false;
+  }
+  return true;
+}
+function observeArchiveChange(alert){
+  const key=alertKey(alert);
+  ["fema","nws"].forEach(section=>{
+    if(matchesLoadedArchive(alert,section))archiveCache[section].set(key,alert);
+    else archiveCache[section].delete(key);
+  });
+  if(!alert.active&&isFemaAlert(alert)&&Date.parse(alert.issued_at||"")>=Date.now()-24*60*60*1000&&archiveIsLoaded("nws")){
+    nwsArchivePeers.set(key,alert);
+  }else nwsArchivePeers.delete(key);
+}
+function expireLocalActiveRows(){
+  for(const [key,alert] of activeAlertRows){
+    if(!isActive(alert)){
+      alert.active=false;
+      activeAlertRows.delete(key);
+      observeArchiveChange(alert);
+    }
+  }
+}
+async function mergePublicRows(payload){
+  const previous=activeAlertRows;
+  const next=payload.mode==="snapshot"?new Map():new Map(previous);
+  const changed=[];
+  for(const row of payload.rows){
+    const key=String(row.cap_identifier||row.id);
+    const existing=previous.get(key);
+    // Retain prepared and reverse-geocoded data when this is an unchanged
+    // overlap row, but still recalculate whether its expiration has passed.
+    const unchanged=existing&&!!row.updated_at&&existing.updated_at===row.updated_at;
+    const alert=unchanged?existing:prepareAlert(row);
+    alert.active=isActive(alert);
+    if(!unchanged&&alert.active)changed.push(alert);
+    if(alert.active)next.set(key,alert);
+    else next.delete(key);
+    observeArchiveChange(alert);
+  }
+  if(payload.mode==="snapshot"){
+    // A record absent from the fresh snapshot must no longer be shown active.
+    // Do not invent a cancellation; archive only already-expired local rows.
+    for(const [key,alert] of previous){
+      if(!next.has(key)&&!isActive(alert)){
+        alert.active=false;observeArchiveChange(alert);
+      }
+    }
+  }
+  activeAlertRows=next;
+  expireLocalActiveRows();
+  // Only new/changed active IPAWS records can require a reverse lookup.
+  await enrichAlertCities(changed);
+  rebuildDashboardAlerts();
+}
+function refreshArchiveCount(){
+  if(archiveCountInFlight||Date.now()-lastArchiveCountAt<COUNT_REFRESH_MS)return archiveCountInFlight;
+  archiveCountInFlight=(async()=>{
+    try{
+      const data=await fetchPublicAlertData("count");
+      archiveTotal=data.count;
+      lastArchiveCountAt=Date.now();
+      updateCounts();
+    }catch(error){
+      // A count failure must not hide current emergency alerts.
+      archiveTotal=null;lastArchiveCountAt=Date.now();
+      updateCounts();console.warn("Archived alert count unavailable:",error);
+    }finally{archiveCountInFlight=null;}
+  })();
+  return archiveCountInFlight;
+}
+async function loadAlerts(){
+  if(alertRefreshInFlight)return alertRefreshInFlight;
+  if(document.hidden)return;
+  alertRefreshInFlight=(async()=>{
+    statusBadge.textContent="CONNECTING TO DATABASE";
+    try{
+      const full=syncCursor===null||Date.now()-lastFullSyncAt>=FULL_RECONCILE_MS;
+      const data=await fetchPublicAlertData(full?"snapshot":"delta",full?{}:{since:String(syncCursor)});
+      if(!lastSuccessfulRefresh)await updateCounties();
+      await mergePublicRows(data);
+      syncCursor=data.asOf;
+      if(data.mode==="snapshot")lastFullSyncAt=Date.now();
+      setHealthItem("supabase",true);
+      // Report the server watermark, not a fake local fetch timestamp.
+      lastSuccessfulRefresh=new Date(data.asOf);updateCounts();render();statusBadge.textContent="● DATABASE CONNECTED";
+      // A failed or slow archive count is isolated from the live view.
+      refreshArchiveCount();
+      ["fema","nws"].forEach(section=>{
+        if(sectionViews[section]==="archive")loadArchiveDateRange(section);
+      });
+    }catch(error){
+      setHealthItem("supabase",false);console.error("Supabase connection error:",error);
+      statusBadge.textContent="DATABASE CONNECTION ERROR";
+      femaAlertList.textContent="Unable to refresh alerts. Please check the database connection and try again.";
+      nwsAlertList.textContent="Unable to refresh alerts. Please check the database connection and try again.";
+      mapNote.textContent="Alert data could not be refreshed. Any remaining map data may be out of date.";
+      // Preserve the last cursor for retry; a long outage forces a full resync.
+    }finally{alertRefreshInFlight=null;}
+  })();
+  return alertRefreshInFlight;
+}
+
 function resetPages(){sectionPages.fema=1;sectionPages.nws=1;}
 stateFilter.addEventListener("change",async()=>{resetPages();typeFilter.value="";eventFilter.value="";await updateCounties();render();});
 countyFilter.addEventListener("change",()=>{resetPages();typeFilter.value="";eventFilter.value="";render();});
@@ -2127,61 +2238,88 @@ document.getElementById("nwsEventFacetOptions").addEventListener("change",event=
     sectionPages.nws=1;render();
   }
 });
-async function loadArchiveDateRange(section){
-  const controls=archiveControls[section],fromValue=controls.from.value,toValue=controls.to.value;
-  if(!fromValue&&!toValue){render();return;}
-  if(fromValue&&toValue&&fromValue>toValue){render();return;}
-  const columns=["id","cap_identifier","sender","source","event","event_code","alert_type","headline","description","instruction","state","state_code","county","county_code","area_description","geocode","polygon","circle","issued_at","effective_at","expires_at","status","updated_at","raw_cap"].join(",");
-  const params=new URLSearchParams({select:columns,order:"issued_at.desc,id.desc",limit:"1000"});
-  // Apply the source filter in PostgREST before pagination. FEMA searches never
-  // download NWS pages; NWS searches stay scoped to NWS-originated rows.
-  params.set("or",section==="fema"
-    ?"(alert_type.eq.WEA,alert_type.eq.EAS,source.ilike.*FEMA*)"
-    :"(source.eq.NWS,alert_type.eq.NWS)");
-  if(section==="fema")params.set("alert_type","not.eq.NWS");
-  const fromIso=fromValue?new Date(fromValue+"T00:00:00").toISOString():null;
-  const toIso=toValue?new Date(toValue+"T23:59:59.999").toISOString():null;
-  if(fromIso&&toIso)params.set("and","(issued_at.gte."+fromIso+",issued_at.lte."+toIso+")");
-  else if(fromIso)params.set("issued_at","gte."+fromIso);
-  else if(toIso)params.set("issued_at","lte."+toIso);
-  const endpoint=SUPABASE_URL+"/rest/v1/alerts?"+params.toString();
-  controls.note.textContent="Searching the archive for the selected issue-date range…";
+async function loadArchiveDateRange(section,force=false){
+  if(sectionViews[section]!=="archive")return;
+  const controls=archiveControls[section],state=archiveState[section];
+  const fromValue=controls.from.value,toValue=controls.to.value;
+  if(fromValue&&toValue&&fromValue>toValue){controls.note.textContent="Choose an ending date on or after the starting date.";return;}
+  const range=archiveRange(section),key=JSON.stringify(range);
+  if(state.pendingKey===key)return;
+  if(!force&&state.loadedKey===key&&Date.now()-state.loadedAt<ARCHIVE_REFRESH_MS)return;
+  const oldKey=state.loadedKey;
+  const generation=++state.generation;
+  state.pendingKey=key;state.error="";
+  if(oldKey!==key){
+    state.loadedKey=null;
+    archiveCache[section].clear();
+    if(section==="nws")nwsArchivePeers.clear();
+    rebuildDashboardAlerts();updateCounts();render();
+  }
+  controls.note.textContent="Loading archived alerts…";
   try{
-    const rowsFound=[];let offset=0;
-    while(true){
-      const response=await fetch(endpoint+"&offset="+offset,{method:"GET",headers:{"apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+SUPABASE_PUBLISHABLE_KEY,"Range-Unit":"items","Range":offset+"-"+(offset+999)},cache:"no-store"});
-      if(!response.ok)throw new Error("Supabase archive search returned "+response.status+": "+await response.text());
-      const batch=await response.json();rowsFound.push(...batch);if(batch.length<1000)break;offset+=1000;
+    const data=await fetchPublicAlertData("archive",{section,...range});
+    // NWS archive duplication rules compare against recent IPAWS WEA
+    // messages. Fetch that archive only when it is actually needed.
+    let peers=null;
+    if(section==="nws"){
+      try{
+        const data=await fetchPublicAlertData("archive",{section:"fema"});
+        peers=data.rows.map(prepareAlert).filter(isFemaAlert);
+      }catch(error){console.warn("NWS archive comparison data unavailable:",error);}
     }
-    rowsFound.forEach(row=>{
-      const prepared=prepareAlert(row);
-      if((section==="fema"&&isFemaAlert(prepared))||(section==="nws"&&prepared.type==="NWS")){
-        const key=String(prepared.cap_identifier||prepared.id);archiveCache[section].set(key,prepared);
-      }
+    if(state.generation!==generation)return;
+    const selected=data.rows.map(prepareAlert).filter(a=>!a.active&&(section==="fema"?isFemaAlert(a):a.type==="NWS"));
+    const previousCache=archiveCache[section];
+    const next=new Map(selected.map(a=>[alertKey(a),a]));
+    // Keep changes received by the live poll after the archive request began.
+    previousCache.forEach((a,k)=>{
+      const stamp=Date.parse(a.updated_at||a.created_at||"");
+      if(Number.isFinite(stamp)&&stamp>data.asOf)next.set(k,a);
     });
-    const merged=new Map(recentAlerts.map(a=>[String(a.cap_identifier||a.id),a]));
-    Object.values(archiveCache).forEach(cache=>cache.forEach((a,key)=>merged.set(key,a)));
-    alerts=[...merged.values()];
-    controls.note.textContent="Found "+rowsFound.length.toLocaleString()+" archived record(s) in the selected issue-date range.";
-    updateCounts();render();
-  }catch(error){console.error("Archive date search failed:",error);controls.note.textContent="Unable to search that date range. Please try again.";render();}
+    activeAlertRows.forEach((a,k)=>next.delete(k));
+    archiveCache[section]=next;
+    if(peers){
+      nwsArchivePeers=new Map(peers.map(a=>[alertKey(a),a]));
+      activeAlertRows.forEach((a,k)=>nwsArchivePeers.delete(k));
+    }
+    state.loadedKey=key;
+    state.loadedAt=Date.now();
+    state.error="";
+    controls.note.textContent=archiveDefaultNote(section)+" Found "+selected.length.toLocaleString()+" archived record(s).";
+    rebuildDashboardAlerts();updateCounts();render();
+  }catch(error){
+    if(state.generation!==generation)return;
+    state.error=error.message||"Unable to load archive.";
+    controls.note.textContent="Unable to load the archive: "+state.error;
+    console.error("Archive search failed:",error);
+    rebuildDashboardAlerts();updateCounts();render();
+  }finally{
+    if(state.generation===generation)state.pendingKey=null;
+  }
+}
+function clearArchiveData(section){
+  const state=archiveState[section];
+  state.generation++;state.pendingKey=null;state.loadedKey=null;state.loadedAt=0;state.error="";
+  archiveCache[section].clear();
+  if(section==="nws")nwsArchivePeers.clear();
 }
 ["fema","nws"].forEach(section=>{
-  archiveControls[section].from.addEventListener("change",()=>loadArchiveDateRange(section));
-  archiveControls[section].to.addEventListener("change",()=>loadArchiveDateRange(section));
+  archiveControls[section].from.addEventListener("change",()=>loadArchiveDateRange(section,true));
+  archiveControls[section].to.addEventListener("change",()=>loadArchiveDateRange(section,true));
   document.getElementById("clear"+(section==="fema"?"Fema":"Nws")+"ArchiveDates").addEventListener("click",()=>{
-    archiveControls[section].from.value="";archiveControls[section].to.value="";archiveCache[section].clear();
-    const merged=new Map(recentAlerts.map(a=>[String(a.cap_identifier||a.id),a]));
-    Object.values(archiveCache).forEach(cache=>cache.forEach((a,key)=>merged.set(key,a)));
-    alerts=[...merged.values()];
-    archiveControls[section].note.textContent="Choose a date range to search older archived alerts. Without dates, the FEMA archive shows alerts issued in the last 24 hours.";updateCounts();render();
+    archiveControls[section].from.value="";archiveControls[section].to.value="";
+    clearArchiveData(section);
+    archiveControls[section].note.textContent=archiveDefaultNote(section);
+    rebuildDashboardAlerts();updateCounts();render();
+    loadArchiveDateRange(section,true);
   });
 });
+
 async function resetDashboard(){
   stateFilter.value="";countyFilter.value="";typeFilter.value="";eventFilter.value="";
   hideFemaTests.checked=true;hideRoutineNws.checked=true;femaSelectedStates.clear();femaSelectedEvents.clear();nwsSelectedStates.clear();nwsSelectedEvents.clear();document.getElementById("nwsSearch").value="";
-  ["fema","nws"].forEach(section=>{sectionViews[section]="active";sectionPages[section]=1;archiveControls[section].from.value="";archiveControls[section].to.value="";archiveControls[section].wrap.hidden=true;archiveControls[section].note.textContent="Choose a date range to search older archived alerts. Without dates, the FEMA archive shows alerts issued in the last 24 hours.";});
-  Object.values(archiveCache).forEach(cache=>cache.clear());alerts=recentAlerts.slice();
+  ["fema","nws"].forEach(section=>{sectionViews[section]="active";sectionPages[section]=1;archiveControls[section].from.value="";archiveControls[section].to.value="";archiveControls[section].wrap.hidden=true;archiveControls[section].note.textContent=archiveDefaultNote(section);clearArchiveData(section);});
+  rebuildDashboardAlerts();
   ["femaActiveTab","nwsActiveTab"].forEach(id=>document.getElementById(id).classList.add("selected"));
   ["femaArchiveTab","nwsArchiveTab"].forEach(id=>document.getElementById(id).classList.remove("selected"));
   await updateCounties();updateCounts();render();
@@ -2196,12 +2334,13 @@ document.getElementById("refreshPage").addEventListener("click",()=>window.locat
   document.getElementById(section+"ActiveTab").addEventListener("click",()=>{
     sectionViews[section]="active";sectionPages[section]=1;
     document.getElementById(section+"ActiveTab").classList.add("selected");document.getElementById(section+"ArchiveTab").classList.remove("selected");
-    archiveControls[section].wrap.hidden=true;render();
+    archiveControls[section].wrap.hidden=true;rebuildDashboardAlerts();updateCounts();render();
   });
   document.getElementById(section+"ArchiveTab").addEventListener("click",()=>{
     sectionViews[section]="archive";sectionPages[section]=1;
     document.getElementById(section+"ArchiveTab").classList.add("selected");document.getElementById(section+"ActiveTab").classList.remove("selected");
-    archiveControls[section].wrap.hidden=false;render();
+    archiveControls[section].wrap.hidden=false;rebuildDashboardAlerts();updateCounts();render();
+    loadArchiveDateRange(section);
   });
 });
 // Public email subscription controls are intentionally disabled until the service launches.
@@ -2385,7 +2524,18 @@ updateClock();setInterval(updateClock,1000);
 updateAlertAges();setInterval(updateAlertAges,30000);
 // Start a notification-specific database lookup immediately, in parallel with the full dashboard load.
 if(new URLSearchParams(location.search).has("alert"))openAlertFromPushLink();
-loadAlerts();runHealthChecks();setInterval(()=>{loadAlerts();runHealthChecks();},120000);
+function refreshVisibleDashboard(){
+  if(document.hidden)return;
+  loadAlerts();
+  runHealthChecks();
+}
+refreshVisibleDashboard();
+setInterval(refreshVisibleDashboard,ALERT_POLL_MS);
+// Stop automatic data transfers in hidden/background tabs. Recheck as soon
+// as the user returns; the service worker's direct push link remains active.
+document.addEventListener("visibilitychange",()=>{
+  if(!document.hidden)refreshVisibleDashboard();
+});
 </script>
 </body>
 </html>

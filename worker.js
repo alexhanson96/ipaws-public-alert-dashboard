@@ -184,6 +184,9 @@ async function processPushAlerts(env){
   requirePushConfig(env);
   const now=new Date(),cutoff=new Date(now.getTime()-30*60*1000).toISOString();
   const query=new URLSearchParams({select:"id,cap_identifier,event,event_code,alert_type,headline,state,state_code,county,county_code,area_description,geocode,source,sender,raw_cap,issued_at,expires_at,created_at,status,description",
+    // Filter known NWS rows at the database, retaining the existing
+    // sender/raw CAP check for NWS-originated alerts carried through IPAWS.
+    and:"(or(source.is.null,source.not.ilike.*NWS*),or(alert_type.is.null,alert_type.not.ilike.NWS))",
     created_at:"gte."+cutoff,status:"eq.active",expires_at:"gt."+now.toISOString(),order:"created_at.asc",limit:"250"});
   const [alerts,subscriptions]=await Promise.all([
     supabaseRequest(env,"alerts?"+query.toString()),
@@ -268,6 +271,151 @@ async function purgeExpiredNwsAlerts(env){
   }
 }
 
+// Public read-only API: use the existing browser publishable key (RLS applies),
+// never the service-role key or any subscription data in shared caches.
+const PUBLIC_ALERT_KEY="sb_publishable_MaRcElxYWOIVPV3xSBXJWg_R8wWcB9G";
+const PUBLIC_ALERT_COLUMNS="id,cap_identifier,sender,source,event,event_code,alert_type,headline,description,instruction,state,state_code,county,county_code,area_description,geocode,polygon,circle,issued_at,effective_at,expires_at,status,updated_at,created_at,raw_cap";
+const PUBLIC_ARCHIVE_FEMA="(alert_type.eq.WEA,alert_type.eq.EAS,source.ilike.*FEMA*)";
+const PUBLIC_ARCHIVE_NWS="(source.eq.NWS,alert_type.eq.NWS)";
+const PUBLIC_MINUTE=60000;
+const PUBLIC_MAX_PAGES=20;
+const publicLoads=new Map();
+
+async function publicAlertRequest(params,options={}){
+  const result=await fetch(SUPABASE_URL+"/rest/v1/alerts?"+params.toString(),{
+    ...options,headers:{apikey:PUBLIC_ALERT_KEY,Authorization:"Bearer "+PUBLIC_ALERT_KEY,...(options.headers||{})}
+  });
+  if(!result.ok)throw new Error("Public alert database HTTP "+result.status);
+  return result;
+}
+function validPublicId(id){
+  return (typeof id==="number"&&Number.isSafeInteger(id)&&id>=0)||
+    (typeof id==="string"&&(/^\d+$/.test(id)||/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)));
+}
+async function readPublicAlertRows(filters){
+  const rows=[];
+  let lastId=null;
+  for(let page=0;page<PUBLIC_MAX_PAGES;page++){
+    const params=new URLSearchParams({select:PUBLIC_ALERT_COLUMNS,order:"id.asc",limit:"1000",...filters});
+    if(lastId!==null)params.set("id","gt."+lastId);
+    const result=await publicAlertRequest(params);
+    const batch=await result.json();
+    if(!Array.isArray(batch))throw new Error("Unexpected public alert database response");
+    rows.push(...batch);
+    if(batch.length<1000)return rows;
+    const next=batch[batch.length-1]?.id;
+    if(!validPublicId(next)||String(lastId)===String(next))throw new Error("Invalid public alert page cursor");
+    lastId=next;
+  }
+  throw new Error("Too many alerts in the requested range; narrow the date range");
+}
+function publicIso(ms){return new Date(ms).toISOString();}
+function publicDate(value){
+  if(!value)return "";
+  const ms=Date.parse(value);
+  if(!Number.isFinite(ms)||!/^\d{4}-\d{2}-\d{2}T/.test(value))throw new Error("Invalid archive date");
+  return publicIso(ms);
+}
+async function publicArchiveCount(asOf){
+  const now=publicIso(asOf),cutoff=publicIso(asOf-72*60*60*1000);
+  // Former client count used expires_at, then updated_at, then issued_at;
+  // count on the database without transferring historical alert bodies.
+  const params=new URLSearchParams({select:"id",limit:"1",or:
+    "(and(expires_at.gte."+cutoff+",expires_at.lte."+now+"),"+
+    "and(expires_at.is.null,status.not.eq.active,or(and(updated_at.gte."+cutoff+",updated_at.lte."+now+"),"+
+    "and(updated_at.is.null,issued_at.gte."+cutoff+",issued_at.lte."+now+"))))"});
+  const result=await publicAlertRequest(params,{method:"HEAD",headers:{Prefer:"count=exact"}});
+  const total=(result.headers.get("Content-Range")||"").match(/\/(\d+)$/);
+  if(!total)throw new Error("Archive count unavailable");
+  return Number(total[1]);
+}
+async function publicAlertPayload(mode,asOf,options){
+  const now=publicIso(asOf);
+  if(mode==="count")return {mode,asOf,count:await publicArchiveCount(asOf)};
+  if(mode==="snapshot"){
+    const filters={and:"(or(status.eq.active,status.is.null),or(expires_at.is.null,expires_at.gt."+now+"))"};
+    return {mode,asOf,rows:await readPublicAlertRows(filters)};
+  }
+  if(mode==="delta"){
+    // Overlap one minute to account for publisher/query timing.
+    // Include inactive updates (cancel/supersede) as well as new active alerts.
+    const since=publicIso(options.since-PUBLIC_MINUTE);
+    const filters={or:"(updated_at.gte."+since+",created_at.gte."+since+")"};
+    return {mode,asOf,rows:await readPublicAlertRows(filters)};
+  }
+  const section=options.section,clauses=[
+    "or("+(section==="fema"?PUBLIC_ARCHIVE_FEMA:PUBLIC_ARCHIVE_NWS).slice(1,-1)+")",
+    "or(status.not.eq.active,expires_at.lte."+now+")"
+  ];
+  if(section==="fema")clauses.push("or(alert_type.not.eq.NWS,alert_type.is.null)");
+  if(section==="nws"){
+    const cutoff=publicIso(asOf-2*60*60*1000);
+    clauses.push("or(expires_at.gte."+cutoff+",and(expires_at.is.null,issued_at.gte."+cutoff+"))");
+  }
+  if(options.from)clauses.push("issued_at.gte."+options.from);
+  else if(!options.to&&section==="fema")clauses.push("issued_at.gte."+publicIso(asOf-24*60*60*1000));
+  if(options.to)clauses.push("issued_at.lte."+options.to);
+  return {mode,asOf,rows:await readPublicAlertRows({and:"("+clauses.join(",")+")"})};
+}
+function publicAlertResponse(payload,cacheStatus){
+  return new Response(JSON.stringify(payload),{headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-IPAWS-Cache":cacheStatus}});
+}
+async function handlePublicAlerts(request){
+  if(request.method!=="GET")return jsonResponse({error:"Method not allowed"},405);
+  const url=new URL(request.url);
+  let mode=url.searchParams.get("mode")||"snapshot";
+  const now=Date.now(),asOf=Math.floor(now/PUBLIC_MINUTE)*PUBLIC_MINUTE;
+  const options={};
+  if(!["snapshot","delta","archive","count"].includes(mode))return jsonResponse({error:"Invalid public alert request"},400);
+  if(mode==="delta"){
+    const input=url.searchParams.get("since");
+    const value=Number(input);
+    if(!input||!Number.isSafeInteger(value)||value<=0||value>now+PUBLIC_MINUTE)return jsonResponse({error:"Invalid update cursor"},400);
+    options.since=Math.floor(value/PUBLIC_MINUTE)*PUBLIC_MINUTE;
+    if(options.since>asOf)options.since=asOf;
+    if(asOf-options.since>20*PUBLIC_MINUTE){mode="snapshot";delete options.since;}
+  }
+  if(mode==="archive"){
+    options.section=url.searchParams.get("section");
+    if(!["fema","nws"].includes(options.section))return jsonResponse({error:"Invalid archive section"},400);
+    try{
+      options.from=publicDate(url.searchParams.get("from"));
+      options.to=publicDate(url.searchParams.get("to"));
+      if(options.from&&options.to&&options.from>options.to)throw new Error("Invalid archive range");
+    }catch(error){return jsonResponse({error:error.message},400);}
+  }
+  // Canonical keys, without user headers or arbitrary database query fields.
+  // Minute buckets align callers and keep fresh data bounded to the same epoch.
+  const cacheKey=new Request("https://ipawsalerts.app/_public-alert-cache/v1?"+new URLSearchParams({mode,asOf:String(asOf),...options}).toString());
+  const cache=globalThis.caches?.default;
+  try{
+    const cached=await cache?.match(cacheKey);
+    if(cached)return new Response(cached.body,{headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-IPAWS-Cache":"HIT"}});
+  }catch(error){console.warn("Public alert cache read failed:",error.message);}
+  // Coalesce concurrent requests in this isolate; Cloudflare shares successful
+  // results within each cache location. Never cache a failed database response.
+  let inFlight=publicLoads.get(cacheKey.url);
+  const shared=!!inFlight;
+  if(!inFlight){
+    inFlight=(async()=>{
+      const payload=await publicAlertPayload(mode,asOf,options);
+      if(cache){
+        try{await cache.put(cacheKey,new Response(JSON.stringify(payload),{headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"public, max-age=60"}}));}
+        catch(error){console.warn("Public alert cache write failed:",error.message);}
+      }
+      return payload;
+    })();
+    publicLoads.set(cacheKey.url,inFlight);
+  }
+  try{return publicAlertResponse(await inFlight,shared?"SHARED":"MISS");}
+  catch(error){
+    console.error("Public alert API failed:",error.message);
+    return jsonResponse({error:error.message.includes("narrow the date range")?error.message:"Unable to retrieve current public alert data."},503);
+  }finally{
+    if(publicLoads.get(cacheKey.url)===inFlight)publicLoads.delete(cacheKey.url);
+  }
+}
+
 export default {
   async scheduled(controller,env,ctx){
     ctx.waitUntil(processPushAlerts(env).catch(error=>{
@@ -282,32 +430,23 @@ export default {
   },
   async fetch(request,env){
     const url=new URL(request.url);
+    // Minnesota-only page is retired. Keep the domain useful without its
+    // old one-minute database, weather, road and airport polling.
+    if(url.hostname.toLowerCase()==="mn.ipawsalerts.app"||url.pathname==="/mn"||url.pathname.startsWith("/mn/")){
+      return Response.redirect("https://ipawsalerts.app/",302);
+    }
+    if(url.pathname==="/api/public-alerts")return handlePublicAlerts(request);
     if(url.pathname.startsWith("/api/push/"))return handlePushApi(request,env);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{
       "Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET, OPTIONS","Access-Control-Allow-Headers":"Content-Type"}});
-    if(url.pathname==="/api/mndot-wzdx"){
-      try{
-        const upstream=await fetch("https://mn.carsprogram.org/carsapi_v1/api/wzdx",{headers:{"Accept":"application/geo+json, application/json"},signal:AbortSignal.timeout(12000)});
-        const body=await upstream.text();
-        return new Response(body,{status:upstream.status,headers:{"Content-Type":upstream.headers.get("Content-Type")||"application/geo+json; charset=utf-8","Cache-Control":"public, max-age=60","Access-Control-Allow-Origin":"*"}});
-      }catch(error){return jsonResponse({error:error.message||String(error)},502);}
-    }
-    if(url.pathname==="/api/faa-airports"){
-      try{
-        const upstream=await fetch("https://nasstatus.faa.gov/api/airport-events",{headers:{"Accept":"application/json"},signal:AbortSignal.timeout(12000)});
-        const body=await upstream.text();
-        return new Response(body,{status:upstream.status,headers:{"Content-Type":upstream.headers.get("Content-Type")||"application/json; charset=utf-8","Cache-Control":"public, max-age=60","Access-Control-Allow-Origin":"*"}});
-      }catch(error){return jsonResponse({error:error.message||String(error)},502);}
+    if(url.pathname==="/api/mndot-wzdx"||url.pathname==="/api/faa-airports"){
+      return jsonResponse({error:"Minnesota dashboard has been retired."},410);
     }
     if(url.pathname==="/health"){
       if(request.method!=="GET")return jsonResponse({error:"Method not allowed"},405);
       return jsonResponse(await getHealth());
     }
     if(env.ASSETS){
-      if(url.hostname.toLowerCase()==="mn.ipawsalerts.app"&&url.pathname==="/"){
-        const mnUrl=new URL(request.url);mnUrl.pathname="/mn/index.html";
-        return env.ASSETS.fetch(new Request(mnUrl.toString(),request));
-      }
       return env.ASSETS.fetch(request);
     }
     return new Response("Static assets binding is unavailable.",{status:500});
