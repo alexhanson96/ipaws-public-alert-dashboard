@@ -229,15 +229,43 @@ async function processPushAlerts(env){
 
 async function purgeExpiredNwsAlerts(env){
   if(!env.SUPABASE_SERVICE_ROLE_KEY)return;
-  // Retain NWS rows for 24 hours after expiration, then permanently purge them.
+  // Keep native NWS alerts for 24 hours after expiration. Select at most
+  // 200 IDs per run so cleanup cannot issue an unbounded DELETE.
   const cutoff=new Date(Date.now()-24*60*60*1000).toISOString();
-  const filters=new URLSearchParams({
-    or:"(and(source.eq.NWS,expires_at.lt."+cutoff+"),and(alert_type.eq.NWS,expires_at.lt."+cutoff+"))"
-  });
-  await supabaseRequest(env,"alerts?"+filters.toString(),{
+  const filters={
+    source:"eq.NWS",
+    expires_at:"lt."+cutoff
+  };
+  const candidates=await supabaseRequest(env,"alerts?"+new URLSearchParams({
+    select:"id",
+    ...filters,
+    order:"expires_at.asc,id.asc",
+    limit:"200"
+  }).toString());
+  if(!Array.isArray(candidates))throw new Error("Unexpected NWS cleanup candidate response.");
+  if(!candidates.length)return;
+  // Validate IDs before constructing the PostgREST in() filter. Abort on any
+  // unexpected response instead of sending an incomplete or unbounded delete.
+  const ids=[...new Set(candidates.map(row=>{
+    const id=row?.id;
+    if(typeof id==="number"&&Number.isSafeInteger(id)&&id>=0)return String(id);
+    if(typeof id==="string"&&(/^\d+$/.test(id)||/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)))return id;
+    throw new Error("Invalid NWS cleanup candidate ID.");
+  }))];
+  if(ids.length>200)throw new Error("NWS cleanup batch exceeded its configured limit.");
+  // Recheck source and expiration at deletion time in case the publisher
+  // updated an alert after the candidate query. Never delete IPAWS sources.
+  const deleted=await supabaseRequest(env,"alerts?"+new URLSearchParams({
+    select:"id",
+    ...filters,
+    id:"in.("+ids.join(",")+")"
+  }).toString(),{
     method:"DELETE",
-    headers:{"Prefer":"return=minimal"}
+    headers:{"Prefer":"return=representation"}
   });
+  if(Array.isArray(deleted)&&deleted.length){
+    console.log("Expired NWS alerts deleted:",deleted.length);
+  }
 }
 
 export default {
@@ -245,8 +273,8 @@ export default {
     ctx.waitUntil(processPushAlerts(env).catch(error=>{
       console.error("Scheduled push delivery failed:",JSON.stringify({message:error?.message||String(error),stack:error?.stack||null}));
     }));
-    // The Worker runs every minute for push delivery; run retention cleanup hourly.
-    if(new Date(controller.scheduledTime).getUTCMinutes()===0){
+    // Keep minute-by-minute push delivery; run one bounded cleanup every five minutes.
+    if(new Date(controller.scheduledTime).getUTCMinutes()%5===0){
       ctx.waitUntil(purgeExpiredNwsAlerts(env).catch(error=>{
         console.error("Expired NWS alert cleanup failed:",JSON.stringify({message:error?.message||String(error),stack:error?.stack||null}));
       }));
