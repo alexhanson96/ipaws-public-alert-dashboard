@@ -702,7 +702,7 @@ async function initializePushControls(){
     enable.disabled=true;return;
   }
   try{
-    pushServiceWorkerReady=navigator.serviceWorker.register("/sw.js").then(()=>navigator.serviceWorker.ready);
+    pushServiceWorkerReady=navigator.serviceWorker.register("/sw.js",{updateViaCache:"none"}).then(registration=>{registration.update().catch(()=>{});return navigator.serviceWorker.ready;});
     const configResponse=await fetch("/api/push/config",{cache:"no-store"});
     const config=await configResponse.json();
     if(!configResponse.ok||!config.publicKey)throw new Error(config.error||"Push server keys are not configured yet.");
@@ -764,9 +764,12 @@ function closePushAlertModal(){
   const modal=document.getElementById("pushAlertModal");
   if(modal)modal.hidden=true;
   destroyPushAlertMiniMap();
+  ++pushAlertOpenGeneration;
   document.body.classList.remove("push-alert-modal-open");
   const url=new URL(location.href);
   url.searchParams.delete("alert");
+  url.searchParams.delete("pushTap");
+  url.searchParams.delete("pushTapAt");
   history.replaceState({},document.title,url.pathname+url.search+url.hash);
 }
 let pushAlertMiniMap=null;
@@ -876,81 +879,119 @@ document.addEventListener("keydown",event=>{
 async function fetchAlertForPushLink(id){
   const headers={"apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+SUPABASE_PUBLISHABLE_KEY};
   const params=new URLSearchParams({select:"*",id:"eq."+id,limit:"1"});
-  const response=await fetch(SUPABASE_URL+"/rest/v1/alerts?"+params.toString(),{method:"GET",headers,cache:"no-store"});
+  const response=await fetch(SUPABASE_URL+"/rest/v1/alerts?"+params.toString(),{method:"GET",headers,cache:"no-store",signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw new Error("Alert lookup returned "+response.status+": "+await response.text());
   const rows=await response.json();
   return rows.length?prepareAlert(rows[0]):null;
 }
-const pushAlertOpeningIds=new Set();
+let pushAlertOpenGeneration=0;
+const pushAlertOpeningIds=new Map();
+function showPushAlertLoading(){
+  destroyPushAlertMiniMap();
+  const modal=document.getElementById("pushAlertModal");
+  document.getElementById("pushAlertModalTitle").textContent="Loading alert…";
+  document.getElementById("pushAlertModalLocation").textContent="";
+  document.getElementById("pushAlertModalContent").textContent="Retrieving the alert from your notification…";
+  modal.hidden=false;
+  document.body.classList.add("push-alert-modal-open");
+}
+function showPushAlertUnavailable(){
+  destroyPushAlertMiniMap();
+  const modal=document.getElementById("pushAlertModal");
+  document.getElementById("pushAlertModalTitle").textContent="Alert unavailable";
+  document.getElementById("pushAlertModalLocation").textContent="";
+  const content=document.getElementById("pushAlertModalContent");
+  content.textContent="The alert from this notification could not be retrieved. It may have expired or been removed from the database. Refresh the dashboard to view current alerts.";
+  modal.hidden=false;
+  document.body.classList.add("push-alert-modal-open");
+  document.getElementById("pushAlertModalDismiss").focus({preventScroll:true});
+}
 async function openAlertFromPushLink(requestedId=null){
   const id=String(requestedId||new URLSearchParams(location.search).get("alert")||"");
-  if(!id||pushAlertOpeningIds.has(id))return;
-  pushAlertOpeningIds.add(id);
-  try{
+  if(!id)return;
+  const current=pushAlertOpeningIds.get(id);
+  if(current?.generation===pushAlertOpenGeneration)return current.opening;
+  const generation=++pushAlertOpenGeneration;
+  const opening=(async()=>{
     let alert=alerts.find(item=>String(item.id)===id||String(item.cap_identifier||"")===id);
     if(!alert){
+      showPushAlertLoading();
       try{
         alert=await fetchAlertForPushLink(id);
         if(alert){
-          await enrichAlertCities([alert]);
           const key=String(alert.cap_identifier||alert.id);
           alerts=[...alerts.filter(item=>String(item.cap_identifier||item.id)!==key),alert];
+          // Do not delay a tapped notification waiting for optional reverse geocoding.
+          enrichAlertCities([alert]).catch(error=>console.warn("Alert location enrichment unavailable:",error));
         }
       }catch(error){console.error("Could not retrieve alert opened from push notification:",error);}
     }
-    if(!alert){
-      mapNote.textContent="The alert from this notification could not be retrieved. It may have expired or been removed from the database.";
-      return;
-    }
-    showPushAlertModal(alert);
-    return;
-
-    // Legacy desktop list-reveal path retained below for reference.
-    stateFilter.value="";
-    countyFilter.value="";
-    typeFilter.value="";
-    eventFilter.value="";
-    document.getElementById("nwsSearch").value="";
-    femaSelectedStates.clear();
-    femaSelectedEvents.clear();
-    nwsSelectedStates.clear();
-    nwsSelectedEvents.clear();
-    hideFemaTests.checked=false;
-    hideRoutineNws.checked=false;
-    archiveControls.fema.from.value="";
-    archiveControls.fema.to.value="";
-    archiveControls.nws.from.value="";
-    archiveControls.nws.to.value="";
-
-    const section=alert.type==="NWS"?"nws":"fema";
-    sectionViews[section]=alert.active?"active":"archive";
-    sectionPages[section]=1;
-    const activeTab=document.getElementById(section+"ActiveTab");
-    const archiveTab=document.getElementById(section+"ArchiveTab");
-    activeTab.classList.toggle("selected",!!alert.active);
-    archiveTab.classList.toggle("selected",!alert.active);
-    archiveControls[section].wrap.hidden=!!alert.active;
-
-    render();
-    revealAlertInList(alert);
-    history.replaceState({},document.title,location.pathname+location.hash);
-  }finally{
-    pushAlertOpeningIds.delete(id);
-  }
+    // If a different notification was tapped while a request was pending,
+    // an older response must not replace the newly requested popup.
+    if(generation!==pushAlertOpenGeneration)return;
+    if(alert)showPushAlertModal(alert);
+    else showPushAlertUnavailable();
+  })();
+  pushAlertOpeningIds.set(id,{generation,opening});
+  try{return await opening;}finally{if(pushAlertOpeningIds.get(id)?.opening===opening)pushAlertOpeningIds.delete(id);}
 }
 
-// The service worker also sends the notification URL to an already-running page.
-// This covers the case where iOS reuses the background Home Screen app.
+const PUSH_TAP_CACHE="ipaws-push-taps-v1";
+const PUSH_TAP_PATH="/__ipaws_push_tap__/";
+const PUSH_TAP_MAX_AGE_MS=30*60*1000;
+const handledPushTaps=new Set();
+const openingPushTaps=new Map();
+let latestPushTapAt=0,checkingPushTaps=false;
+async function handlePushTap(message){
+  if(message?.type!=="OPEN_PUSH_ALERT"||typeof message.url!=="string")return;
+  let target;
+  try{target=new URL(message.url,location.origin);}catch(_){return;}
+  if(target.origin!==location.origin)return;
+  const id=target.searchParams.get("alert");
+  if(!id)return;
+  const token=message.token||target.searchParams.get("pushTap");
+  const tappedAt=Number(message.tappedAt||target.searchParams.get("pushTapAt"))||Date.now();
+  if(tappedAt<Date.now()-PUSH_TAP_MAX_AGE_MS||tappedAt> Date.now()+60000)return;
+  if(token&&handledPushTaps.has(token))return;
+  if(token&&openingPushTaps.has(token))return openingPushTaps.get(token);
+  if(tappedAt<latestPushTapAt)return;
+  latestPushTapAt=tappedAt;
+  const opening=openAlertFromPushLink(id);
+  if(token)openingPushTaps.set(token,opening);
+  try{await opening;if(token)handledPushTaps.add(token);}
+  finally{if(token)openingPushTaps.delete(token);}
+}
+async function checkPendingPushTaps(){
+  // Cache Storage is local to this app. These checks never make an HTTP request.
+  if(document.hidden||checkingPushTaps||!("caches" in window))return;
+  checkingPushTaps=true;
+  try{
+    if(!await caches.has(PUSH_TAP_CACHE))return;
+    const cache=await caches.open(PUSH_TAP_CACHE);
+    const entries=[];
+    for(const key of await cache.keys()){
+      if(!new URL(key.url).pathname.startsWith(PUSH_TAP_PATH))continue;
+      try{
+        const response=await cache.match(key),message=await response?.json();
+        if(!message||!Number.isFinite(message.tappedAt)||Date.now()-message.tappedAt>PUSH_TAP_MAX_AGE_MS){await cache.delete(key);continue;}
+        entries.push({key,message});
+      }catch(_){await cache.delete(key);}
+    }
+    entries.sort((a,b)=>b.message.tappedAt-a.message.tappedAt);
+    // A lock-screen tap may race a page-resume event. Open the most recent
+    // explicit tap, and discard previous handoffs rather than reopening them.
+    if(entries.length&&!document.hidden){
+      await handlePushTap(entries[0].message);
+      for(const entry of entries)await cache.delete(entry.key);
+    }
+  }catch(error){console.warn("Notification tap recovery unavailable:",error);}
+  finally{checkingPushTaps=false;}
+}
+// Fast path for a running page; durable Cache Storage is the recovery path
+// for iOS if the service worker's message arrives while the page is suspended.
 if("serviceWorker" in navigator){
   navigator.serviceWorker.addEventListener("message",event=>{
-    const message=event.data;
-    if(message?.type!=="OPEN_PUSH_ALERT"||typeof message.url!=="string")return;
-    try{
-      const target=new URL(message.url,location.origin);
-      if(target.origin!==location.origin)return;
-      const id=target.searchParams.get("alert");
-      if(id)openAlertFromPushLink(id);
-    }catch(error){console.warn("Could not handle notification navigation message:",error);}
+    handlePushTap(event.data).catch(error=>console.warn("Could not handle notification navigation message:",error));
   });
 }
 
@@ -2550,8 +2591,18 @@ renderSubscriptionStates();
 initializePushControls();
 updateClock();setInterval(updateClock,1000);
 updateAlertAges();setInterval(updateAlertAges,30000);
-// Start a notification-specific database lookup immediately, in parallel with the full dashboard load.
-if(new URLSearchParams(location.search).has("alert"))openAlertFromPushLink();
+// Handle an alert launch URL immediately; an existing suspended app can also
+// recover the tap from its local cache on focus, visibility change, or resume.
+const launchParams=new URLSearchParams(location.search);
+if(launchParams.has("alert")){
+  if(launchParams.has("pushTap"))handlePushTap({type:"OPEN_PUSH_ALERT",url:location.href,token:launchParams.get("pushTap")});
+  else openAlertFromPushLink();
+}
+checkPendingPushTaps();
+window.addEventListener("focus",checkPendingPushTaps);
+window.addEventListener("pageshow",checkPendingPushTaps);
+// The local-only check is a backup for iOS resumes that fire neither event.
+setInterval(checkPendingPushTaps,3000);
 function refreshVisibleDashboard(){
   if(document.hidden)return;
   loadAlerts();
@@ -2562,7 +2613,7 @@ setInterval(refreshVisibleDashboard,ALERT_POLL_MS);
 // Stop automatic data transfers in hidden/background tabs. Recheck as soon
 // as the user returns; the service worker's direct push link remains active.
 document.addEventListener("visibilitychange",()=>{
-  if(!document.hidden)refreshVisibleDashboard();
+  if(!document.hidden){checkPendingPushTaps();refreshVisibleDashboard();}
 });
 </script>
 </body>
