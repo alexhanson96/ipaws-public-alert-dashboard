@@ -408,6 +408,25 @@ body.dark-mode .push-status { background:#252f37; color:#e4e9ed; }
 @media(max-width:650px) {
   .site-title-reset { font-size:25px; letter-spacing:.35px; }
 }
+
+/* Mobile push-alert detail overlay. Hidden unless a notification link is opened. */
+#pushAlertModal[hidden]{display:none !important;}
+#pushAlertModal{position:fixed;inset:0;z-index:10000;background:rgba(7,17,27,.82);display:flex;align-items:stretch;justify-content:center;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);}
+#pushAlertModal .push-alert-dialog{width:100%;height:100%;max-width:760px;background:var(--background);display:flex;flex-direction:column;overflow:hidden;}
+#pushAlertModal .push-alert-header{flex:0 0 auto;background:var(--navy);color:white;padding:18px 18px 14px;}
+#pushAlertModal .push-alert-kicker{font-size:11px;font-weight:bold;letter-spacing:.8px;text-transform:uppercase;color:#cbd9e5;margin:0 0 7px;}
+#pushAlertModal .push-alert-header h2{color:white;font-size:21px;line-height:1.2;margin:0;}
+#pushAlertModal .push-alert-location{font-size:14px;line-height:1.4;color:#e0eaf2;margin:8px 0 0;white-space:pre-line;}
+#pushAlertModal .push-alert-scroll{flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:17px 18px 24px;overscroll-behavior:contain;}
+#pushAlertModal .push-alert-meta{font-size:13px;line-height:1.45;color:var(--muted);margin:0 0 8px;white-space:pre-line;overflow-wrap:anywhere;}
+#pushAlertModal .push-alert-message{font-size:15px;line-height:1.55;color:#233443;white-space:pre-line;overflow-wrap:anywhere;margin:14px 0;}
+#pushAlertModal .push-alert-message strong{color:var(--navy);}
+#pushAlertModal .push-alert-footer{flex:0 0 auto;padding:12px 18px calc(12px + env(safe-area-inset-bottom));background:white;border-top:1px solid var(--border);}
+#pushAlertModal .push-alert-dismiss{width:100%;min-height:48px;background:var(--blue);color:white;font-size:16px;}
+body.push-alert-modal-open{overflow:hidden;}
+body.dark-mode #pushAlertModal .push-alert-scroll{background:#17232d;}
+body.dark-mode #pushAlertModal .push-alert-message{color:#e6edf3;}
+body.dark-mode #pushAlertModal .push-alert-footer{background:#202d38;border-color:#3b4b58;}
 </style>
 </head>
 <body>
@@ -624,6 +643,17 @@ body.dark-mode .push-status { background:#252f37; color:#e4e9ed; }
     </div>
 </main>
 <footer><p>Independent public-information project. Not affiliated with FEMA or any government agency. Always follow official emergency instructions.</p><p>Questions, comments or concerns on this service can be sent via email to <a href="mailto:alex@ipawsalerts.app">alex@ipawsalerts.app</a>.</p></footer>
+<div id="pushAlertModal" hidden role="dialog" aria-modal="true" aria-labelledby="pushAlertModalTitle">
+  <div class="push-alert-dialog">
+    <div class="push-alert-header">
+      <p class="push-alert-kicker">IPAWS Alert Notification</p>
+      <h2 id="pushAlertModalTitle">Loading alert…</h2>
+      <p class="push-alert-location" id="pushAlertModalLocation"></p>
+    </div>
+    <div class="push-alert-scroll" id="pushAlertModalContent" aria-live="polite"></div>
+    <div class="push-alert-footer"><button type="button" class="push-alert-dismiss" id="pushAlertModalDismiss">Dismiss</button></div>
+  </div>
+</div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@photostructure/tz-lookup@11.8.0/tz.js"></script>
 <script>
@@ -722,15 +752,88 @@ async function initializePushControls(){
     }catch(error){pushSetStatus("Could not unsubscribe this device: "+error.message);disable.disabled=false;}
   });
 }
+function isMobilePushDisplay(){
+  return window.matchMedia("(max-width: 767px)").matches;
+}
+function closePushAlertModal(){
+  const modal=document.getElementById("pushAlertModal");
+  if(modal)modal.hidden=true;
+  document.body.classList.remove("push-alert-modal-open");
+  const url=new URL(location.href);
+  url.searchParams.delete("alert");
+  history.replaceState({},document.title,url.pathname+url.search+url.hash);
+}
+function showPushAlertModal(alert){
+  const modal=document.getElementById("pushAlertModal");
+  const title=document.getElementById("pushAlertModalTitle");
+  const locationNode=document.getElementById("pushAlertModalLocation");
+  const content=document.getElementById("pushAlertModalContent");
+  if(!modal||!title||!locationNode||!content)return;
+  title.textContent=((alert.type==="WEA"||alert.type==="EAS")&&alert.eventCode?alert.eventCode+": ":"")+String(alert.event||alert.headline||"Emergency Alert");
+  locationNode.textContent=alert.place||"Location unavailable";
+  content.replaceChildren();
+  const addLine=(text,className="push-alert-meta")=>{
+    if(text===null||text===undefined||String(text).trim()==="")return;
+    const node=document.createElement("p");
+    node.className=className;
+    node.textContent=String(text);
+    content.appendChild(node);
+  };
+  addLine((isTestAlert(alert)?"TEST · ":"")+alert.type+" · "+alertStatusLabel(alert));
+  addLine("Issued: "+formatAlertTime(alert.issued_at,alert));
+  addLine("Expires: "+formatAlertTime(alert.expires_at,alert));
+  if(alert.sender)addLine("Sender: "+alert.sender);
+  if(alert.eventName)addLine("Event: "+cleanEventLabel(alert.eventName));
+  if(String(alert.status||"").toLowerCase()==="cancelled")addLine("This alert was cancelled before its scheduled expiration, or withdrawn by its issuer.");
+  if(String(alert.status||"").toLowerCase()==="updated")addLine("This alert was superseded by a newer update. See the newer alert for current information.");
+  if(alert.eventCode&&alert.eventCode!==alert.eventName)addLine("Event code: "+cleanEventLabel(alert.eventCode));
+  if(alert.source)addLine("Feed/source: "+alert.source);
+  const isFemaMessage=alert.type==="WEA"||alert.type==="EAS";
+  if(isFemaMessage&&alert.cmamText)addLine(alert.cmamText,"push-alert-message");
+  if(isFemaMessage&&alert.cmamLongText)addLine("Additional WEA message:\n"+alert.cmamLongText,"push-alert-message");
+  if(alert.description)addLine(alert.description,"push-alert-message");
+  if(alert.instruction)addLine("Instructions: "+alert.instruction,"push-alert-message");
+  if(!content.childElementCount)addLine("No additional alert details are available.");
+  modal.hidden=false;
+  document.body.classList.add("push-alert-modal-open");
+  document.getElementById("pushAlertModalDismiss").focus({preventScroll:true});
+}
+document.getElementById("pushAlertModalDismiss").addEventListener("click",closePushAlertModal);
+document.addEventListener("keydown",event=>{
+  if(event.key==="Escape"&&!document.getElementById("pushAlertModal").hidden)closePushAlertModal();
+});
+async function fetchAlertForPushLink(id){
+  const headers={"apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+SUPABASE_PUBLISHABLE_KEY};
+  const params=new URLSearchParams({select:"*",id:"eq."+id,limit:"1"});
+  const response=await fetch(SUPABASE_URL+"/rest/v1/alerts?"+params.toString(),{method:"GET",headers,cache:"no-store"});
+  if(!response.ok)throw new Error("Alert lookup returned "+response.status+": "+await response.text());
+  const rows=await response.json();
+  return rows.length?prepareAlert(rows[0]):null;
+}
 async function openAlertFromPushLink(){
   const id=new URLSearchParams(location.search).get("alert");
   if(!id)return;
-  const alert=alerts.find(item=>String(item.id)===id||String(item.cap_identifier||"")===id);
+  let alert=alerts.find(item=>String(item.id)===id||String(item.cap_identifier||"")===id);
   if(!alert){
-    mapNote.textContent="The alert from this notification could not be found in the currently loaded records. It may have expired or been removed from the recent feed.";
+    try{
+      alert=await fetchAlertForPushLink(id);
+      if(alert){
+        await enrichAlertCities([alert]);
+        const key=String(alert.cap_identifier||alert.id);
+        alerts=[...alerts.filter(item=>String(item.cap_identifier||item.id)!==key),alert];
+      }
+    }catch(error){console.error("Could not retrieve alert opened from push notification:",error);}
+  }
+  if(!alert){
+    mapNote.textContent="The alert from this notification could not be retrieved. It may have expired or been removed from the database.";
+    return;
+  }
+  if(isMobilePushDisplay()){
+    showPushAlertModal(alert);
     return;
   }
 
+  // Desktop retains the existing behavior: navigate to the alert in the dashboard.
   // Remove filters that could otherwise hide the alert opened from a notification.
   stateFilter.value="";
   countyFilter.value="";
