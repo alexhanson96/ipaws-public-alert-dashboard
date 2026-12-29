@@ -148,6 +148,27 @@ async function handlePushApi(request,env){
   if(request.method!=="POST")return pushResponse({error:"Method not allowed."},405);
   let body;try{body=await request.json();}catch(_){return pushResponse({error:"Invalid JSON body."},400);}
   try{
+    if(url.pathname==="/api/push/preferences"){
+      // The caller must possess this device's complete PushSubscription, not
+      // merely a subscription ID. Never return endpoints, auth keys, or other
+      // subscribers' data, and never put private preferences in public caches.
+      const sub=body?.subscription;
+      if(!sub||typeof sub.endpoint!=="string"||!sub.endpoint.startsWith("https://")||sub.endpoint.length>4096||
+         typeof sub.keys?.p256dh!=="string"||!sub.keys.p256dh||typeof sub.keys?.auth!=="string"||!sub.keys.auth)
+        return pushResponse({error:"The browser supplied an invalid push subscription."},400);
+      let rows;
+      try{
+        const query=new URLSearchParams({select:"subscription,states,categories,include_tests",endpoint:"eq."+sub.endpoint,limit:"1"});
+        rows=await supabaseRequest(env,"push_subscriptions?"+query.toString());
+      }catch(_){
+        // Do not log the push endpoint (a device-specific capability URL).
+        console.error("Push preference lookup failed.");
+        return pushResponse({error:"Unable to load saved push preferences."},503);
+      }
+      const record=rows?.[0],keys=record?.subscription?.keys;
+      if(!keys||keys.p256dh!==sub.keys.p256dh||keys.auth!==sub.keys.auth)return pushResponse({registered:false});
+      return pushResponse({registered:true,preferences:{states:Array.isArray(record.states)?record.states:[],categories:Array.isArray(record.categories)?record.categories:[],include_tests:record.include_tests===true}});
+    }
     if(url.pathname==="/api/push/subscribe"){
       const sub=body.subscription;
       if(!sub||typeof sub.endpoint!=="string"||!sub.endpoint.startsWith("https://")||!sub.keys?.p256dh||!sub.keys?.auth)
@@ -160,7 +181,7 @@ async function handlePushApi(request,env){
         user_agent:String(body.user_agent||"").slice(0,300),updated_at:new Date().toISOString()};
       await supabaseRequest(env,"push_subscriptions?on_conflict=endpoint",{method:"POST",
         headers:{"Prefer":"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(record)});
-      return pushResponse({ok:true,message:"This device is subscribed."});
+      return pushResponse({ok:true,message:"This device is subscribed.",preferences:{states:record.states,categories:record.categories,include_tests:record.include_tests}});
     }
     if(url.pathname==="/api/push/unsubscribe"){
       if(typeof body.endpoint!=="string"||!body.endpoint.startsWith("https://"))return pushResponse({error:"Invalid endpoint."},400);

@@ -388,9 +388,16 @@ body.dark-mode .santa-tracker-credit a { color:#91c9f2; }
 .push-actions button { min-width:140px; }
 .push-status { margin:12px 0 0; padding:10px 12px; border-radius:6px; background:#edf3f7; color:#334b5d; font-size:13px; line-height:1.45; }
 .push-status:empty { display:none; }
+.push-status[data-kind="success"]{background:#e3f3e9;color:#17633a;border-left:4px solid #26824b;font-weight:600;}
+.push-status[data-kind="warning"]{background:#fff4df;color:#7c5100;border-left:4px solid #c18a23;}
+.push-status[data-kind="error"]{background:#fde8e7;color:#9d2627;border-left:4px solid #c43d3d;}
+.push-selection-summary{font-weight:600;overflow-wrap:anywhere;}
 body.dark-mode .push-panel { background:#1b2025; border-color:#394149; }
 body.dark-mode .push-intro { color:#b9c5cf; }
 body.dark-mode .push-status { background:#252f37; color:#e4e9ed; }
+body.dark-mode .push-status[data-kind="success"]{background:#183c2b;color:#b8e9cc;}
+body.dark-mode .push-status[data-kind="warning"]{background:#43351d;color:#ffe1a0;}
+body.dark-mode .push-status[data-kind="error"]{background:#49252a;color:#ffbfc0;}
 @media(max-width:650px){ .push-controls { grid-template-columns:1fr; } .push-actions button { flex:1 1 100%; } }
 
 
@@ -603,7 +610,8 @@ body.dark-mode #pushAlertModal .push-alert-footer{background:#202d38;border-colo
         <label for="pushStateSelect">NOTIFY ME ABOUT THESE STATES</label>
         <select id="pushStateSelect" multiple size="6" aria-describedby="pushStateHelp"></select>
         <div class="push-state-actions"><button type="button" id="pushSelectAllStates">Select All</button><button type="button" id="pushClearAllStates">Clear All</button></div>
-        <p class="meta" id="pushStateHelp">Choose one or more states, or use Select All. No states are selected by default.</p>
+        <p class="meta" id="pushStateHelp">Choose one or more states, or use Select All.</p>
+        <p class="meta push-selection-summary" id="pushSelectionSummary">No states selected.</p>
       </div>
       <div class="push-field">
         <label>ALERT CATEGORIES</label>
@@ -616,12 +624,12 @@ body.dark-mode #pushAlertModal .push-alert-footer{background:#202d38;border-colo
         <p class="meta">This first test covers IPAWS WEA and EAS only. NWS-issued alerts are excluded. Test alerts are off by default; updates and cancellations are not included yet.</p>
       </div>
     </div>
+    <p class="push-status" id="pushStatus" role="status" aria-live="polite">Checking push notification support…</p>
     <div class="push-actions">
-      <button type="button" id="enablePushButton" class="selected">Enable push alerts</button>
+      <button type="button" id="enablePushButton" class="selected" disabled>Enable push alerts</button>
       <button type="button" id="sendPushTestButton" disabled>Send test notification</button>
       <button type="button" id="disablePushButton" disabled>Unsubscribe this device</button>
     </div>
-    <p class="push-status" id="pushStatus" role="status" aria-live="polite">Checking push notification support…</p>
   </section>
 
     <div class="home-screen-guide" aria-labelledby="homeScreenHeading">
@@ -677,7 +685,10 @@ function pushBase64UrlToBytes(value){
   const raw=atob(base64);
   return Uint8Array.from(raw,char=>char.charCodeAt(0));
 }
-function pushSetStatus(message){const node=document.getElementById("pushStatus");if(node)node.textContent=message;}
+function pushSetStatus(message,kind="info"){
+  const node=document.getElementById("pushStatus");
+  if(node){node.textContent=message;node.dataset.kind=kind;}
+}
 function selectedPushPreferences(){
   const states=[...document.getElementById("pushStateSelect").selectedOptions].map(option=>option.value);
   const categories=[];
@@ -685,78 +696,141 @@ function selectedPushPreferences(){
   if(document.getElementById("pushFemaEas").checked)categories.push("EAS");
   return {states,categories,include_tests:document.getElementById("pushIncludeTests").checked};
 }
+function applyPushPreferences(prefs){
+  const selected=new Set(Array.isArray(prefs?.states)?prefs.states:[]);
+  const categories=new Set(Array.isArray(prefs?.categories)?prefs.categories:[]);
+  for(const option of document.getElementById("pushStateSelect").options)option.selected=selected.has(option.value);
+  document.getElementById("pushFemaWea").checked=categories.has("WEA");
+  document.getElementById("pushFemaEas").checked=categories.has("EAS");
+  document.getElementById("pushIncludeTests").checked=prefs?.include_tests===true;
+}
+function pushPreferenceKey(prefs){
+  return JSON.stringify({states:[...(prefs.states||[])].sort(),categories:[...(prefs.categories||[])].sort(),include_tests:prefs.include_tests===true});
+}
+function updatePushSelectionSummary(){
+  const prefs=selectedPushPreferences(),node=document.getElementById("pushSelectionSummary");
+  if(!node)return;
+  const names=states.filter(([code])=>prefs.states.includes(code)).map(([,name])=>name);
+  node.textContent=prefs.states.length===states.length?"Selected: all states, D.C. and U.S. territories.":names.length?"Selected ("+names.length+"): "+names.join(", ")+".":"No states selected.";
+}
 async function pushApi(path,body){
-  const response=await fetch("/api/push/"+path,{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify(body)});
+  const response=await fetch("/api/push/"+path,{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify(body),cache:"no-store",signal:AbortSignal.timeout(20000)});
   const result=await response.json().catch(()=>({error:"The push service returned an unreadable response."}));
-  if(!response.ok)throw new Error(result.error||("Push service returned HTTP "+response.status));
+  if(!response.ok){const error=new Error(result.error||("Push service returned HTTP "+response.status));error.status=response.status;throw error;}
   return result;
 }
 async function initializePushControls(){
-  const stateSelect=document.getElementById("pushStateSelect");
+  const stateSelect=document.getElementById("pushStateSelect"),selectAll=document.getElementById("pushSelectAllStates"),clearAll=document.getElementById("pushClearAllStates");
+  const wea=document.getElementById("pushFemaWea"),eas=document.getElementById("pushFemaEas"),tests=document.getElementById("pushIncludeTests");
+  const enable=document.getElementById("enablePushButton"),test=document.getElementById("sendPushTestButton"),disable=document.getElementById("disablePushButton");
   states.forEach(([code,name])=>{const option=document.createElement("option");option.value=code;option.textContent=name;stateSelect.appendChild(option);});
-  document.getElementById("pushSelectAllStates").addEventListener("click",()=>{[...stateSelect.options].forEach(option=>option.selected=true);});
-  document.getElementById("pushClearAllStates").addEventListener("click",()=>{[...stateSelect.options].forEach(option=>option.selected=false);});
-  const enable=document.getElementById("enablePushButton");
-  const test=document.getElementById("sendPushTestButton");
-  const disable=document.getElementById("disablePushButton");
+  const fields=[stateSelect,selectAll,clearAll,wea,eas,tests];
+  let busy=true,ready=false,registered=false,hasLocalSubscription=false,savedKey=null;
+  const refreshButtons=()=>{
+    enable.disabled=busy||!ready;
+    if(!busy)enable.textContent=registered?"Update push alerts":"Enable push alerts";
+    test.disabled=busy||!ready||!registered;
+    disable.disabled=busy||!hasLocalSubscription;
+    for(const field of fields)field.disabled=busy||!ready;
+  };
+  const changed=()=>{
+    updatePushSelectionSummary();
+    if(registered&&savedKey!==null){
+      const dirty=pushPreferenceKey(selectedPushPreferences())!==savedKey;
+      pushSetStatus(dirty?"Unsaved changes — tap Update push alerts to save your preferences.":"Your saved push preferences are up to date.",dirty?"warning":"success");
+    }
+  };
+  selectAll.addEventListener("click",()=>{for(const option of stateSelect.options)option.selected=true;changed();});
+  clearAll.addEventListener("click",()=>{for(const option of stateSelect.options)option.selected=false;changed();});
+  for(const field of [stateSelect,wea,eas,tests])field.addEventListener("change",changed);
+  updatePushSelectionSummary();refreshButtons();
   if(!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window)){
-    pushSetStatus("This browser does not support web push notifications. Try Safari on iPhone (from the installed Home Screen app), Chrome, or Edge.");
-    enable.disabled=true;return;
+    pushSetStatus("This browser does not support web push notifications. Try Safari on iPhone (from the installed Home Screen app), Chrome, or Edge.","warning");
+    busy=false;refreshButtons();return;
   }
   try{
     pushServiceWorkerReady=navigator.serviceWorker.register("/sw.js",{updateViaCache:"none"}).then(registration=>{registration.update().catch(()=>{});return navigator.serviceWorker.ready;});
-    const configResponse=await fetch("/api/push/config",{cache:"no-store"});
+    const configResponse=await fetch("/api/push/config",{cache:"no-store",signal:AbortSignal.timeout(15000)});
     const config=await configResponse.json();
     if(!configResponse.ok||!config.publicKey)throw new Error(config.error||"Push server keys are not configured yet.");
     pushVapidPublicKey=config.publicKey;
     const registration=await pushServiceWorkerReady;
     const existing=await registration.pushManager.getSubscription();
-    if(existing){pushSetStatus("This device already has browser notification permission. You can refresh its preferences or send a test notification.");test.disabled=false;disable.disabled=false;}
-    else if(Notification.permission==="denied"){pushSetStatus("Notifications are blocked for this site in your browser settings. Re-enable them there, then return here.");}
-    else {pushSetStatus("Ready. On iPhone, open this page from its Home Screen icon before enabling notifications.");}
+    hasLocalSubscription=!!existing;
+    if(existing){
+      pushSetStatus("Loading your saved push preferences…");
+      const result=await pushApi("preferences",{subscription:existing.toJSON()});
+      if(result.registered===true&&result.preferences&&Array.isArray(result.preferences.states)&&Array.isArray(result.preferences.categories)){
+        registered=true;applyPushPreferences(result.preferences);savedKey=pushPreferenceKey(selectedPushPreferences());
+        pushSetStatus("✓ Push alerts are enabled. Your saved preferences are shown above.","success");
+      }else if(result.registered===false){
+        pushSetStatus("This browser has notification permission but no saved subscription. Select your preferences and enable push alerts.","info");
+      }else throw new Error("The saved preferences response was invalid.");
+    }else if(Notification.permission==="denied"){
+      pushSetStatus("Notifications are blocked for this site in your browser settings. Re-enable them there, then return here.","warning");
+    }else{
+      pushSetStatus("Ready. On iPhone, open this page from its Home Screen icon before enabling notifications.");
+    }
+    ready=true;
   }catch(error){
-    pushSetStatus("Push setup is not ready yet: "+error.message);
-    enable.disabled=true;
-  }
+    // Never let a failed lookup present unsaved defaults as the existing
+    // subscription. Reload to get the server's actual settings before updating.
+    pushSetStatus("Could not load push settings: "+error.message+". Refresh the page to try again.","error");
+  }finally{busy=false;updatePushSelectionSummary();refreshButtons();}
   enable.addEventListener("click",async()=>{
-    enable.disabled=true;
+    if(busy||!ready)return;
+    const prefs=selectedPushPreferences();
+    if(!prefs.states.length){pushSetStatus("Choose at least one state before saving.","warning");return;}
+    if(!prefs.categories.length){pushSetStatus("Choose at least one alert category before saving.","warning");return;}
+    const updating=registered;
+    busy=true;refreshButtons();enable.textContent=updating?"Saving changes…":"Enabling push alerts…";
+    pushSetStatus(updating?"Saving your push alert preferences…":"Enabling push alerts on this device…");
     try{
       if(/iPhone|iPad|iPod/i.test(navigator.userAgent)&&!window.navigator.standalone&&!matchMedia("(display-mode: standalone)").matches){
-        pushSetStatus("On iPhone, use Safari's Share menu → Add to Home Screen, then open the new Home Screen icon and try again.");return;
+        pushSetStatus("On iPhone, use Safari's Share menu → Add to Home Screen, then open the new Home Screen icon and try again.","warning");return;
       }
       const permission=Notification.permission==="granted"?"granted":await Notification.requestPermission();
-      if(permission!=="granted"){pushSetStatus(permission==="denied"?"Notifications were denied. Enable them in this site's iPhone notification settings.":"Notification permission was not granted.");return;}
+      if(permission!=="granted"){pushSetStatus(permission==="denied"?"Notifications were denied. Enable them in this site's notification settings.":"Notification permission was not granted.","warning");return;}
       const registration=await pushServiceWorkerReady;
       let subscription=await registration.pushManager.getSubscription();
       if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushBase64UrlToBytes(pushVapidPublicKey)});
-      const prefs=selectedPushPreferences();
-      if(!prefs.states.length){pushSetStatus("Choose at least one state before subscribing.");return;}
-      if(!prefs.categories.length){pushSetStatus("Choose at least one alert category before subscribing.");return;}
-      await pushApi("subscribe",{subscription:subscription.toJSON(),...prefs,user_agent:navigator.userAgent.slice(0,300)});
-      pushSetStatus("Push alerts are enabled on this device. Your selected states and alert categories have been saved.");
-      test.disabled=false;disable.disabled=false;
-    }catch(error){pushSetStatus("Could not enable push alerts: "+error.message);}
-    finally{enable.disabled=false;}
+      hasLocalSubscription=true;
+      const result=await pushApi("subscribe",{subscription:subscription.toJSON(),...prefs,user_agent:navigator.userAgent.slice(0,300)});
+      if(result.ok!==true)throw new Error("The server did not confirm your subscription.");
+      registered=true;
+      if(result.preferences)applyPushPreferences(result.preferences);
+      savedKey=pushPreferenceKey(selectedPushPreferences());
+      updatePushSelectionSummary();
+      pushSetStatus(updating?"✓ Push alert preferences updated successfully.":"✓ Push alerts enabled successfully. Your preferences have been saved.","success");
+    }catch(error){pushSetStatus("Could not "+(updating?"update":"enable")+" push alerts: "+error.message,"error");}
+    finally{busy=false;refreshButtons();}
   });
   test.addEventListener("click",async()=>{
-    test.disabled=true;
+    if(busy||!registered)return;
+    busy=true;refreshButtons();pushSetStatus("Sending test notification…");
     try{
       const registration=await pushServiceWorkerReady;
       const subscription=await registration.pushManager.getSubscription();
       if(!subscription)throw new Error("This device is not subscribed yet.");
       await pushApi("test",{endpoint:subscription.endpoint});
-      pushSetStatus("Test notification sent. Check your iPhone notification center or computer notifications.");
-    }catch(error){pushSetStatus("Test notification failed: "+error.message);}
-    finally{test.disabled=false;}
+      pushSetStatus("✓ Test notification sent. Check your device's notifications.","success");
+    }catch(error){
+      if(error.status===404||error.status===410){registered=false;savedKey=null;}
+      pushSetStatus("Test notification failed: "+error.message,"error");
+    }finally{busy=false;refreshButtons();}
   });
   disable.addEventListener("click",async()=>{
-    disable.disabled=true;
+    if(busy||!hasLocalSubscription)return;
+    busy=true;refreshButtons();pushSetStatus("Unsubscribing this device…");
     try{
       const registration=await pushServiceWorkerReady;
       const subscription=await registration.pushManager.getSubscription();
-      if(subscription){await pushApi("unsubscribe",{endpoint:subscription.endpoint});await subscription.unsubscribe();}
-      test.disabled=true;pushSetStatus("This device has been unsubscribed from push alerts.");
-    }catch(error){pushSetStatus("Could not unsubscribe this device: "+error.message);disable.disabled=false;}
+      if(subscription){await pushApi("unsubscribe",{endpoint:subscription.endpoint});registered=false;savedKey=null;await subscription.unsubscribe();}
+      hasLocalSubscription=false;registered=false;savedKey=null;
+      applyPushPreferences({states:[],categories:["WEA","EAS"],include_tests:false});updatePushSelectionSummary();
+      pushSetStatus("✓ This device has been unsubscribed from push alerts.","success");
+    }catch(error){pushSetStatus("Could not finish unsubscribing this device: "+error.message,"error");}
+    finally{busy=false;refreshButtons();}
   });
 }
 function isMobilePushDisplay(){
