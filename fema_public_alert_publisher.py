@@ -40,6 +40,10 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, urlencode
 
+from alert_publisher_fingerprint import (
+    LookupURLTooLong, lookup_existing_records, prepare_publishable,
+)
+
 
 # ---------------------------------------------------------------------
 # Configuration
@@ -669,9 +673,47 @@ def fetch_all_fema_alerts():
 # Supabase publishing
 # ---------------------------------------------------------------------
 
+def get_existing_alerts(records):
+    endpoint = f"{SUPABASE_URL}/rest/v1/{SUPABASE_TABLE}"
+    headers = {
+        "apikey": SUPABASE_SECRET_KEY,
+        "Authorization": f"Bearer {SUPABASE_SECRET_KEY}",
+        "Accept": "application/json",
+        "User-Agent": USER_AGENT,
+    }
+
+    def fetch_rows(params):
+        request = urllib.request.Request(
+            f"{endpoint}?{urlencode(params)}", headers=headers, method="GET"
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+                return json.loads(response.read())
+        except urllib.error.HTTPError as exc:
+            if exc.code in (404, 414):
+                raise LookupURLTooLong("Supabase rejected the alert lookup URL.") from exc
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise RuntimeError(
+                f"Supabase fingerprint lookup failed (HTTP {exc.code}): {detail}"
+            ) from exc
+
+    return lookup_existing_records(
+        endpoint, [record["cap_identifier"] for record in records], fetch_rows
+    )
+
+
 def supabase_upsert(records):
     if not records:
         log.info("No new FEMA records in the requested lookback window.")
+        return 0
+
+    existing = get_existing_alerts(records)
+    publishable, unchanged, _ = prepare_publishable(records, existing)
+    log.info(
+        "FEMA change detection: %d new/changed alert(s); %d unchanged skipped.",
+        len(publishable), unchanged,
+    )
+    if not publishable:
         return 0
 
     endpoint = (
@@ -688,8 +730,8 @@ def supabase_upsert(records):
     }
 
     total = 0
-    for start in range(0, len(records), UPSERT_BATCH_SIZE):
-        batch = records[start:start + UPSERT_BATCH_SIZE]
+    for start in range(0, len(publishable), UPSERT_BATCH_SIZE):
+        batch = publishable[start:start + UPSERT_BATCH_SIZE]
         body = json.dumps(batch, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(
             endpoint,
@@ -851,12 +893,7 @@ def reconcile_referenced_alerts(records):
 
 
 def run_supabase_write_test():
-    """Upsert two unmistakable synthetic rows, then upsert them again.
-
-    The second pass deliberately exercises the conflict/update path using
-    the same CAP identifiers. These rows are not FEMA alerts and are only
-    intended for a private test deployment.
-    """
+    """Opt-in synthetic test for inserts, unchanged skips, and true updates."""
     now = datetime.now(timezone.utc)
     now_iso = now.isoformat()
     active_expires = (now + timedelta(minutes=35)).isoformat()
@@ -917,13 +954,19 @@ def run_supabase_write_test():
         first_pass,
     )
 
-    # Same CAP identifiers again: this confirms the upsert/update path.
+    # Same CAP identifiers and content: no unnecessary second write.
     second_pass = supabase_upsert(test_records)
-    log.info(
-        "Supabase test second pass succeeded: %d test row(s) upserted again; "
-        "insert/update permissions appear functional.",
-        second_pass,
-    )
+    if second_pass != 0:
+        raise RuntimeError("Fingerprint test failed: unchanged rows were written again.")
+    changed_records = [
+        {**record, "instruction": "TEST ONLY: this synthetic record was updated.",
+         "updated_at": datetime.now(timezone.utc).isoformat()}
+        for record in test_records
+    ]
+    third_pass = supabase_upsert(changed_records)
+    if third_pass != len(changed_records):
+        raise RuntimeError("Fingerprint test failed: genuinely changed rows were skipped.")
+    log.info("Supabase test passed: unchanged rows skipped; %d changed rows updated.", third_pass)
 
 
 # ---------------------------------------------------------------------
@@ -955,6 +998,9 @@ def main():
 
     records = fetch_all_fema_alerts()
     published = supabase_upsert(records)
+    # Even when every fetched row was unchanged, retry reference reconciliation
+    # and email dispatch. A previous delivery may have failed or a referenced
+    # original may have arrived late. Existing delivery deduplication still applies.
     reconciled = reconcile_referenced_alerts(records)
     subscriber_emails = notify_subscription_worker(records)
 

@@ -38,13 +38,16 @@ from urllib.parse import urlparse
 
 import requests
 
+from alert_publisher_fingerprint import (
+    LookupURLTooLong, lookup_existing_records, prepare_publishable,
+)
+
 
 NWS_ALERTS_URL = "https://api.weather.gov/alerts"
 NWS_API_HOST = "api.weather.gov"
 SUPABASE_TABLE = "alerts"
 PAGE_SIZE = 500
 UPSERT_BATCH_SIZE = 100
-EXISTING_LOOKUP_BATCH_SIZE = 5
 
 STATE_NAMES = {
     "AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas",
@@ -417,49 +420,34 @@ def chunks(items: list[Any], size: int):
         yield items[index:index + size]
 
 
-def get_existing_sources(
+def get_existing_alerts(
     session: requests.Session,
     supabase_url: str,
     supabase_key: str,
     identifiers: list[str],
     timeout: int,
-) -> dict[str, str]:
-    """Look up existing CAP IDs so an NWS copy never overwrites FEMA data."""
-    existing: dict[str, str] = {}
+) -> dict[str, dict]:
+    """Look up minimal metadata, preserving FEMA records and skipping identical NWS records."""
     endpoint = f"{supabase_url.rstrip('/')}/rest/v1/{SUPABASE_TABLE}"
     headers = {
-    "apikey": supabase_key,
-    "Authorization": f"Bearer {supabase_key}",
-    "Accept": "application/json",
-}
+        "apikey": supabase_key,
+        "Authorization": f"Bearer {supabase_key}",
+        "Accept": "application/json",
+    }
 
-    # Keep the PostgREST URL short. CAP identifiers are long URNs, and
-    # larger `in.(...)` filters can trigger HTTP 404 responses at the API
-    # gateway even when the table and credentials are valid.
-    for batch in chunks(identifiers, EXISTING_LOOKUP_BATCH_SIZE):
-        in_filter = "in.(" + ",".join(batch) + ")"
-        response = session.get(
-            endpoint,
-            headers=headers,
-            params={
-                "select": "cap_identifier,source",
-                "cap_identifier": in_filter,
-            },
-            timeout=timeout,
-        )
+    def fetch_rows(params):
+        response = session.get(endpoint, headers=headers, params=params, timeout=timeout)
+        if response.status_code in (404, 414):
+            raise LookupURLTooLong("Supabase rejected the alert lookup URL.")
         if not response.ok:
             logging.error(
-                "Supabase existing-alert lookup failed (HTTP %s): %s",
-                response.status_code,
-                response.text[:2000],
+                "Supabase fingerprint lookup failed (HTTP %s): %s",
+                response.status_code, response.text[:2000],
             )
             response.raise_for_status()
-        for row in response.json():
-            identifier = row.get("cap_identifier")
-            if identifier:
-                existing[identifier] = str(row.get("source") or "")
+        return response.json()
 
-    return existing
+    return lookup_existing_records(endpoint, identifiers, fetch_rows)
 
 
 def upsert_records(
@@ -473,27 +461,15 @@ def upsert_records(
         return 0
 
     identifiers = [record["cap_identifier"] for record in records]
-    existing_sources = get_existing_sources(
-        session, supabase_url, supabase_key, identifiers, timeout
+    existing = get_existing_alerts(session, supabase_url, supabase_key, identifiers, timeout)
+    publishable, unchanged, skipped_fema = prepare_publishable(records, existing, preserve_fema=True)
+    logging.info(
+        "NWS change detection: %s new/changed alert(s); %s unchanged skipped; "
+        "%s FEMA records preserved",
+        len(publishable), unchanged, skipped_fema,
     )
-
-    publishable: list[dict[str, Any]] = []
-    skipped_fema = 0
-
-    for record in records:
-        existing_source = existing_sources.get(record["cap_identifier"], "")
-        # FEMA is the primary source. If FEMA already owns this CAP ID,
-        # retain its record rather than allowing the NWS copy to overwrite it.
-        if "FEMA" in existing_source.upper():
-            skipped_fema += 1
-            continue
-        publishable.append(record)
-
-    if skipped_fema:
-        logging.info(
-            "Skipped %s NWS records whose CAP identifiers already exist from FEMA",
-            skipped_fema,
-        )
+    if not publishable:
+        return 0
 
     endpoint = f"{supabase_url.rstrip('/')}/rest/v1/{SUPABASE_TABLE}"
     headers = {
